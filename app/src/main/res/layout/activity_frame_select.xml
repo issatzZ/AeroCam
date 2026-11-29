@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/frameRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="8dp">
+
+        <Button android:id="@+id/frameBack" style="@style/ChipButton" android:text="@string/back" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <Button android:id="@+id/frameSave" style="@style/ChipButton" android:text="@string/frame_save" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/framePreview"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:contentDescription="@string/frame_preview"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/frameLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/silver"
+        android:textSize="12sp" />
+
+    <SeekBar
+        android:id="@+id/frameSlider"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:contentDescription="@string/frame_preview"
+        android:paddingHorizontal="24dp" />
+</LinearLayout>
