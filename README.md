@@ -1,7 +1,7 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.3.1: **kamera normal, galeri internal, dan Live Photo**.
+Versi 0.3.2: **kamera normal, galeri internal, dan Live Photo**.
 
 > Status verifikasi: proyek ini **belum pernah di-compile menjadi APK dan belum diuji di HP**.
 > Lingkungan tempat kode ditulis tidak bisa mengakses server dependensi Android. Yang sudah
@@ -14,7 +14,7 @@ Versi 0.3.1: **kamera normal, galeri internal, dan Live Photo**.
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.3.1"
+       git init && git add . && git commit -m "AeroCam 0.3.2"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main

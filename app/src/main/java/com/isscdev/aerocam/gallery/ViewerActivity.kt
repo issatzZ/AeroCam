@@ -168,6 +168,10 @@ class ViewerActivity : ComponentActivity() {
         updateLiveBar()
     }
 
+    private fun updateCounter() {
+        counter.text = if (items.size > 1) "${pager.currentItem + 1} / ${items.size}" else ""
+    }
+
     private fun updateLiveBar() {
         findViewById<View>(R.id.liveBar).visibility =
             if (current()?.motion != null) View.VISIBLE else View.GONE

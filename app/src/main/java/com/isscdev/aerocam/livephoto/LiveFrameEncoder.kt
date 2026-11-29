@@ -289,7 +289,7 @@ class LiveFrameEncoder(
                     info.isEncoder && info.supportedTypes.any { it.equals(MIME, true) } &&
                         info.getCapabilitiesForType(MIME).let { caps ->
                             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible in caps.colorFormats &&
-                                caps.videoCapabilities.isSizeSupported(640, 480)
+                                caps.videoCapabilities?.isSizeSupported(640, 480) == true
                         }
                 }
             }.getOrDefault(false)
