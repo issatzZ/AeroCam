@@ -10,8 +10,23 @@ android {
         applicationId = "com.isscdev.aerocam"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.4.1"
+    }
+
+    // Kunci rilis hanya dibaca dari environment, tidak pernah disimpan di repository.
+    val keystorePath = System.getenv("AEROCAM_KEYSTORE_FILE")
+    val keystorePassword = System.getenv("AEROCAM_KEYSTORE_PASSWORD")
+    signingConfigs {
+        if (!keystorePath.isNullOrEmpty()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = "aerocam"
+                // Keystore PKCS12 memakai satu password untuk file dan kuncinya.
+                keyPassword = keystorePassword
+            }
+        }
     }
 
     buildTypes {
@@ -21,9 +36,10 @@ android {
             isDebuggable = false
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // R8 belum diuji pada aplikasi ini; diaktifkan nanti bersama pengujiannya.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

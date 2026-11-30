@@ -1,10 +1,11 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.4.0: **kamera normal, galeri internal, Live Photo, stabilisasi video, dan tampilan kaca**.
+Versi 0.4.1: **kamera normal, galeri internal, Live Photo, stabilisasi video, dan tampilan kaca**.
 
 > Status verifikasi: v0.3.4 sudah terpasang di HP dan lag Live Photo dilaporkan hilang.
-> Perubahan v0.4.0 **belum di-build menjadi APK dan belum diuji di HP**.
+> v0.4.0 sudah di-build dan terpasang di HP; fiturnya belum diuji menyeluruh.
+> v0.4.1 hanya mengubah cara build dan tanda tangan, dan **belum di-build di GitHub**.
 
 ## Tampilan dan pengaturan
 - Layar kamera memakai tombol kaca melayang, dok bawah, dan gelembung Foto/Video yang bergeser.
@@ -22,14 +23,15 @@ Versi 0.4.0: **kamera normal, galeri internal, Live Photo, stabilisasi video, da
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.4.0"
+       git init && git add . && git commit -m "AeroCam 0.4.1"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
 
 2. Buka tab **Actions**, pilih **Build APK**, tunggu selesai.
-3. Unduh artifact **AeroCam-debug-apk**, ekstrak, pasang `app-debug.apk` di HP
-   (izinkan instalasi dari sumber tidak dikenal).
+3. Unduh artifact, ekstrak, lalu pasang APK-nya di HP (izinkan instalasi dari sumber
+   tidak dikenal). Dengan secret kunci: **AeroCam-release-apk** (`AeroCam.apk`).
+   Tanpa secret: **AeroCam-debug-apk** (`app-debug.apk`).
 
 Jika build gagal, salin baris yang diawali `e:` atau `error:` dari log.
 
@@ -44,8 +46,23 @@ Jika build gagal, salin baris yang diawali `e:` atau `error:` dari log.
 
 Hasil: `app/build/outputs/apk/debug/app-debug.apk`
 
-APK release (`assembleRelease`) harus ditandatangani dengan keystore milik sendiri
-(**Build > Generate Signed App Bundle / APK**). Jangan commit file keystore.
+## Kunci tanda tangan rilis
+Update hanya bisa dipasang di atas versi lama jika ditandatangani kunci yang sama, nama paket
+sama, dan nomor versinya tidak turun. Pindah dari APK debug ke APK rilis perlu uninstall sekali.
+
+1. Buat keystore **di luar folder proyek**:
+
+       keytool -genkeypair -v -keystore aerocam.keystore -storetype PKCS12 \
+         -alias aerocam -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=isscdev"
+
+2. Backup file dan password-nya. Jika hilang, kunci tidak bisa dibuat ulang.
+3. Isi dua repository secret: `AEROCAM_KEYSTORE_BASE64` (hasil `base64 -w 0 aerocam.keystore`)
+   dan `AEROCAM_KEYSTORE_PASSWORD`. Alias harus `aerocam`.
+4. Push. Workflow membuat APK rilis dan mencetak sidik jari sertifikatnya. Sidik jari itu
+   harus sama di setiap build.
+
+Jangan commit keystore atau membagikannya. Siapa pun yang punya akses tulis ke repository bisa
+mengubah workflow yang memakai secret. R8 sengaja belum diaktifkan.
 
 ## Yang sudah ditulis di Tahap 1
 - Foto: resolusi sesuai hardware, ketuk untuk fokus, fokus manual (jika didukung),
@@ -133,8 +150,9 @@ Catatan:
 - Galeri tidak meminta izin membaca seluruh media. Di Android 10+, setelah aplikasi
   di-uninstall lalu dipasang lagi, file lama tidak tampil di galeri AeroCam. File tetap ada
   di galeri bawaan dan bisa dibuka lewat **Pilih media**.
-- Setiap build GitHub Actions bisa memakai kunci debug berbeda. Jika update ditolak saat
+- Setiap build debug di GitHub Actions bisa memakai kunci berbeda. Jika update ditolak saat
   dipasang, uninstall versi lama dulu. Foto dan video di DCIM tidak ikut terhapus.
+- Kunci rilis tidak menjamin peringatan Play Protect hilang.
 - Ultrawide hanya muncul jika sistem memberikannya lewat rasio zoom di bawah 1x. Sebagian HP
   memisahkannya sebagai kamera lain atau menutupnya dari aplikasi pihak ketiga.
 - FPS adalah target; di kondisi gelap atau kombinasi tertentu hasil aktual bisa berbeda.

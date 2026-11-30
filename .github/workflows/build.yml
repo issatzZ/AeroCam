@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,8 +14,63 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+
+      - name: Siapkan kunci rilis
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AEROCAM_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AEROCAM_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Secret kunci belum ada. Yang dibuat APK debug, bukan rilis."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret belum lengkap. Isi AEROCAM_KEYSTORE_BASE64 dan AEROCAM_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/aerocam.keystore"
+          if ! keytool -list -keystore "$RUNNER_TEMP/aerocam.keystore" \
+              -storepass:env KEYSTORE_PASSWORD -alias aerocam > /dev/null; then
+            echo "::error::Kunci tidak bisa dibuka. Periksa isi kedua secret."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK rilis
+        if: steps.key.outputs.ready == 'true'
+        env:
+          AEROCAM_KEYSTORE_FILE: ${{ runner.temp }}/aerocam.keystore
+          AEROCAM_KEYSTORE_PASSWORD: ${{ secrets.AEROCAM_KEYSTORE_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease --stacktrace
+
+      - name: Periksa tanda tangan
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk AeroCam.apk
+          sha256sum AeroCam.apk
+
+      - name: Upload APK rilis
+        if: steps.key.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroCam-release-apk
+          path: AeroCam.apk
+
+      - name: Build APK debug
+        if: steps.key.outputs.ready != 'true'
+        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK debug
+        if: steps.key.outputs.ready != 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: AeroCam-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Hapus salinan kunci
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aerocam.keystore"
