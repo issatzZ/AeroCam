@@ -41,6 +41,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
+import com.isscdev.aerocam.livephoto.ClipStats
 import com.isscdev.aerocam.livephoto.LiveAudioBuffer
 import com.isscdev.aerocam.livephoto.LiveFrameEncoder
 import com.isscdev.aerocam.livephoto.LivePhotoSession
@@ -163,8 +164,10 @@ class CameraEngine(
             newPreview.surfaceProvider = previewView.surfaceProvider
             preview = newPreview
 
-            val output: UseCase = if (mode == CaptureMode.PHOTO) buildImageCapture() else buildVideoCapture()
             val wantLive = mode == CaptureMode.PHOTO && settings.liveMode != 0 && liveAvailable
+            var output: UseCase = if (mode == CaptureMode.PHOTO) {
+                buildImageCapture(favorMotion = wantLive && settings.liveSmooth)
+            } else buildVideoCapture()
             var liveRejected = false
             var liveLowered = false
             fun bindLive(): Camera? = try {
@@ -184,6 +187,8 @@ class CameraEngine(
                 // Tetap tidak bisa: kembali ke kamera normal.
                 liveFailed += front
                 liveRejected = true
+                // Tanpa Live, foto kembali memakai mode kualitas penuh.
+                if (mode == CaptureMode.PHOTO) output = buildImageCapture(favorMotion = false)
             }
             val bound = liveBound ?: provider.bindToLifecycle(activity, selector, newPreview, output)
             resumeLiveAudio()
@@ -308,13 +313,22 @@ class CameraEngine(
         else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
     }
 
-    private fun buildImageCapture(): ImageCapture {
+    /**
+     * [favorMotion]: mode kualitas maksimum dapat menahan aliran frame saat memotret,
+     * tepat di momen yang direkam Live Photo. Karena itu dipakai mode latensi rendah.
+     */
+    private fun buildImageCapture(favorMotion: Boolean): ImageCapture {
         val size = selectedPhotoSize()
         val strategy = if (size == null) ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
         else ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
         if (!capabilities.hasFlash) flashMode = ImageCapture.FLASH_MODE_OFF
-        return ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        val builder = ImageCapture.Builder()
+        if (favorMotion) {
+            builder.setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setJpegQuality(97)
+        } else {
+            builder.setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        }
+        return builder
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(photoAspect())
@@ -433,6 +447,10 @@ class CameraEngine(
                 handler.postDelayed({
                     val complete = if (audio == null) clip
                     else clip?.withAudio(audio.format, audio.snapshot(), bootOffsetUs)
+                    complete?.let { c ->
+                        ClipStats.of(LongArray(c.samples.size) { c.samples[it].ptsUs })
+                            ?.let { settings.lastClipStats = it.describe() }
+                    }
                     session.clipReady(complete)
                     if (!activity.isDestroyed) listener.onLiveCollecting(false)
                 }, if (audio == null) 0L else 300L)

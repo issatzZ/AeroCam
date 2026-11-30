@@ -1,9 +1,26 @@
 package com.isscdev.aerocam.settings
 
+import android.app.ActivityManager
 import android.content.Context
 
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("aerocam", Context.MODE_PRIVATE)
+    /** Perangkat ber-RAM rendah langsung memakai tampilan ringan sampai diubah pengguna. */
+    private val lowRamDevice =
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+
+    /** 0 = tipis, 1 = sedang, 2 = pekat. */
+    var glassIntensity: Int
+        get() = prefs.getInt("glass_intensity", 1)
+        set(v) = prefs.edit().putInt("glass_intensity", v).apply()
+
+    var lightweight: Boolean
+        get() = prefs.getBoolean("lightweight", lowRamDevice)
+        set(v) = prefs.edit().putBoolean("lightweight", v).apply()
+
+    var animations: Boolean
+        get() = prefs.getBoolean("animations", true)
+        set(v) = prefs.edit().putBoolean("animations", v).apply()
 
     var grid: Boolean
         get() = prefs.getBoolean("grid", false)
@@ -26,6 +43,16 @@ class AppSettings(context: Context) {
     var liveDurationMs: Int
         get() = prefs.getInt("live_duration", 3000)
         set(v) = prefs.edit().putInt("live_duration", v).apply()
+
+    /** true: jepretan lebih cepat selama Live aktif agar klip tidak tersendat. */
+    var liveSmooth: Boolean
+        get() = prefs.getBoolean("live_smooth", true)
+        set(v) = prefs.edit().putBoolean("live_smooth", v).apply()
+
+    /** Ringkasan kelancaran klip Live terakhir; kosong jika belum ada. */
+    var lastClipStats: String
+        get() = prefs.getString("last_clip_stats", "") ?: ""
+        set(v) = prefs.edit().putString("last_clip_stats", v).apply()
 
     var liveAudio: Boolean
         get() = prefs.getBoolean("live_audio", true)

@@ -10,16 +10,26 @@ android {
         applicationId = "com.isscdev.aerocam"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.3.4"
     }
 
     buildTypes {
+        debug {
+            // Aplikasi debuggable berjalan jauh lebih lambat di ART, terasa pada Live Photo.
+            // APK tetap ditandatangani kunci debug sehingga bisa langsung dipasang.
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+    }
+
+    lint {
+        // Build yang tidak debuggable akan memicu lint ala rilis; APK uji tidak memerlukannya.
+        checkReleaseBuilds = false
     }
 
     compileOptions {

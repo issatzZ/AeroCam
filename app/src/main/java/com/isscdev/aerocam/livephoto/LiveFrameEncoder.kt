@@ -131,7 +131,8 @@ class LiveFrameEncoder(
         }
         motionByPts[ptsUs] = motion.isMoving(image.planes[0].buffer, image.planes[0].rowStride, width, height)
 
-        if (Build.VERSION.SDK_INT >= 26 && ptsUs - lastKeyRequestUs >= 500_000) {
+        // Keyframe besar dan berat di-encode, jadi cukup satu per detik.
+        if (Build.VERSION.SDK_INT >= 26 && ptsUs - lastKeyRequestUs >= 1_000_000) {
             lastKeyRequestUs = ptsUs
             c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         }

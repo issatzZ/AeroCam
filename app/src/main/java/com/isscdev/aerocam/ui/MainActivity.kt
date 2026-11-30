@@ -16,6 +16,7 @@ import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -24,6 +25,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ZoomState
@@ -43,7 +45,10 @@ import com.isscdev.aerocam.gallery.MediaRepository
 import com.isscdev.aerocam.livephoto.LiveResult
 import com.isscdev.aerocam.permissions.Permissions
 import com.isscdev.aerocam.settings.AppSettings
-import com.isscdev.aerocam.settings.SettingsDialog
+import com.isscdev.aerocam.settings.CameraSnapshot
+import com.isscdev.aerocam.settings.SettingCategory
+import com.isscdev.aerocam.settings.SettingsMenu
+import com.isscdev.aerocam.settings.SettingsPanel
 import com.isscdev.aerocam.storage.MediaStorage
 import com.isscdev.aerocam.utils.Format
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +103,48 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private var zoomState: ZoomState? = null
     private var zoomStops: List<Float> = emptyList()
     private var adjusting = Adjust.NONE
+    private lateinit var storage: MediaStorage
+    private lateinit var controls: View
+    private lateinit var settingsPanel: SettingsPanel
+    private lateinit var modeBubble: View
+    private var look = GlassLook(1, lightweight = false, animations = true)
+    /** Posisi tujuan gelembung mode; negatif berarti belum pernah dipasang. */
+    private var modeBubbleTarget = -1f
+
+    private val panelBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            settingsPanel.back()
+        }
+    }
+
+    private val panelHost = object : SettingsPanel.Host {
+        override fun categories(): List<SettingCategory> = SettingsMenu(settings).build(
+            CameraSnapshot(
+                engine.capabilities, engine.front, engine.liveAvailable,
+                engine.widePhoto, engine.activeLiveSize
+            ),
+            storage.freeBytes(),
+            ::openGallery
+        )
+
+        override fun look(): GlassLook = this@MainActivity.look
+
+        override fun onSettingChanged(rebind: Boolean) {
+            applyLook()
+            grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
+            if (rebind) {
+                resetAdjustments()
+                engine.bind()
+                ensureLiveMic()
+            }
+            updateUi()
+        }
+
+        override fun onPanelClosed() {
+            panelBack.isEnabled = false
+            controls.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+    }
     private var manualFocus: Float? = null
 
     private enum class Adjust { NONE, EXPOSURE, FOCUS }
@@ -143,7 +190,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
 
         settings = AppSettings(this)
         previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
-        engine = CameraEngine(this, previewView, settings, MediaStorage(this), this)
+        storage = MediaStorage(this)
+        engine = CameraEngine(this, previewView, settings, storage, this)
+        onBackPressedDispatcher.addCallback(this, panelBack)
 
         orientation = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
@@ -161,6 +210,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
 
         setupControls()
         setupGestures()
+        applyLook()
         if (!Permissions.hasRequired(this)) cameraPermission.launch(Permissions.required())
     }
 
@@ -223,11 +273,17 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         modeVideo = findViewById(R.id.modeVideo)
         permissionPanel = findViewById(R.id.permissionPanel)
 
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.controls)) { view, insets ->
+        modeBubble = findViewById(R.id.modeBubble)
+        settingsPanel = findViewById(R.id.settingsPanel)
+        settingsPanel.setIcons(R.drawable.ic_back, R.drawable.ic_close)
+        controls = findViewById(R.id.controls)
+
+        ViewCompat.setOnApplyWindowInsetsListener(controls) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            settingsPanel.setBottomInset(bars.bottom)
             insets
         }
         galleryButton.clipToOutline = true
@@ -262,16 +318,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             if (paused) engine.resumeRecording() else engine.pauseRecording()
         }
         settingsButton.setOnClickListener {
-            cancelCountdown()
-            SettingsDialog(
-                this, settings, engine.capabilities, engine.front, engine.liveAvailable,
-                engine.widePhoto, engine.activeLiveSize
-            ) {
-                grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
-                resetAdjustments()
-                engine.bind()
-                ensureLiveMic()
-            }.show()
+            haptic(it)
+            openSettings()
         }
         exposureButton.setOnClickListener { toggleAdjust(Adjust.EXPOSURE) }
         focusButton.setOnClickListener { toggleAdjust(Adjust.FOCUS) }
@@ -295,9 +343,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             val t = progress / zoomSlider.max.toFloat()
             engine.setZoom(state.minZoomRatio * (state.maxZoomRatio / state.minZoomRatio).pow(t))
         })
-        galleryButton.setOnClickListener {
-            startActivity(Intent(this, GalleryActivity::class.java))
-        }
+        galleryButton.setOnClickListener { openGallery() }
         findViewById<Button>(R.id.grantButton).setOnClickListener {
             cameraPermission.launch(Permissions.required())
         }
@@ -305,6 +351,81 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             startActivity(Permissions.appSettingsIntent(this))
         }
         grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
+    }
+
+    private fun openGallery() {
+        startActivity(Intent(this, GalleryActivity::class.java))
+    }
+
+    private fun openSettings() {
+        // Kamera tidak boleh diikat ulang saat foto atau klip Live masih diproses.
+        if (capturing || engine.isRecording) return
+        cancelCountdown()
+        resetAdjustments()
+        updateUi()
+        // Satu cuplikan preview diburamkan sekali; tidak ada blur yang berjalan terus.
+        val frosted = if (look.frostedBackdrop) {
+            runCatching { previewView.bitmap }.getOrNull()?.let { Backdrop.frost(it) }
+        } else null
+        panelBack.isEnabled = true
+        controls.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        settingsPanel.open(panelHost, frosted)
+    }
+
+    /** Memasang kaca pada semua tombol sesuai pilihan di menu Tampilan. */
+    private fun applyLook() {
+        look = GlassLook(settings.glassIntensity, settings.lightweight, settings.animations)
+
+        glass(findViewById(R.id.dock), 38f, GlassDrawable.Kind.PANEL)
+        glass(zoomButtons, 24f, GlassDrawable.Kind.PANEL)
+        glass(adjustPanel, 26f, GlassDrawable.Kind.PANEL)
+        glass(statusText, 22f, GlassDrawable.Kind.PANEL)
+        glass(liveBadge, 18f, GlassDrawable.Kind.PANEL)
+        glass(findViewById(R.id.modeTrack), 24f, GlassDrawable.Kind.CHIP)
+        glass(modeBubble, 20f, GlassDrawable.Kind.CHIP)
+        modeBubble.isSelected = true
+
+        listOf(
+            flashButton, liveButton, focusButton, exposureButton, settingsButton,
+            switchButton, pauseButton, galleryButton, shutter,
+            findViewById<View>(R.id.grantButton), findViewById<View>(R.id.openSettingsButton)
+        ).forEach {
+            glass(it, 40f, GlassDrawable.Kind.CHIP)
+            it.setLiquidPress(look.animate)
+        }
+        // Thumbnail menutupi latar, jadi kilau tepinya digambar lagi di atasnya.
+        galleryButton.foreground =
+            GlassDrawable(resources.displayMetrics.density, 40f, look, GlassDrawable.Kind.RIM)
+        for (i in 0 until zoomButtons.childCount) styleZoomButton(zoomButtons.getChildAt(i))
+
+        if (!look.animate) {
+            livePulse?.cancel()
+            livePulse = null
+            liveBadge.alpha = 1f
+        }
+    }
+
+    private fun glass(view: View, radiusDp: Float, kind: GlassDrawable.Kind) {
+        view.background = GlassDrawable(resources.displayMetrics.density, radiusDp, look, kind)
+    }
+
+    private fun styleZoomButton(button: View) {
+        glass(button, 20f, GlassDrawable.Kind.BUBBLE)
+        button.setLiquidPress(look.animate)
+    }
+
+    private fun moveModeBubble(video: Boolean) {
+        val target = if (video) 96f * resources.displayMetrics.density else 0f
+        if (target == modeBubbleTarget) return
+        val first = modeBubbleTarget < 0f
+        modeBubbleTarget = target
+        modeBubble.animate().cancel()
+        if (first || !look.animate) {
+            modeBubble.translationX = target
+        } else {
+            modeBubble.animate().translationX(target)
+                .setInterpolator(OvershootInterpolator(1.4f)).setDuration(320).start()
+        }
     }
 
     private fun onUserSeek(block: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -471,9 +592,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         liveCollecting = collecting
         livePulse?.cancel()
         livePulse = null
+        liveBadge.alpha = 1f
         if (collecting) {
             liveBadge.visibility = View.VISIBLE
-            livePulse = ObjectAnimator.ofFloat(liveBadge, View.ALPHA, 1f, 0.35f).apply {
+            if (look.animate) livePulse = ObjectAnimator.ofFloat(liveBadge, View.ALPHA, 1f, 0.35f).apply {
                 duration = 500
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
@@ -529,6 +651,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         zoomButtons.removeAllViews()
         engine.camera?.cameraInfo?.zoomState?.value?.let { onZoomChanged(it) }
         updateUi()
+        settingsPanel.refresh()
     }
 
     /** Tombol zoom hanya dibuat untuk rasio yang benar-benar dilaporkan hardware. */
@@ -546,6 +669,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             stops.forEach { stop ->
                 val button = layoutInflater.inflate(R.layout.zoom_button, zoomButtons, false) as TextView
                 button.setOnClickListener { engine.setZoom(stop) }
+                styleZoomButton(button)
                 zoomButtons.addView(button)
             }
         }
@@ -624,14 +748,17 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         val caps = engine.capabilities
 
         flashButton.visibility = if (caps.hasFlash) View.VISIBLE else View.GONE
-        flashButton.text = getString(
-            when {
-                video -> if (engine.torchOn) R.string.torch_on else R.string.torch_off
-                engine.flashMode == ImageCapture.FLASH_MODE_ON -> R.string.flash_on
-                engine.flashMode == ImageCapture.FLASH_MODE_AUTO -> R.string.flash_auto
-                else -> R.string.flash_off
-            }
-        )
+        // Label pendek di layar; pembaca layar tetap mendapat nama lengkapnya.
+        val (shortLabel, fullLabel) = when {
+            video && engine.torchOn -> R.string.state_on to R.string.torch_on
+            video -> R.string.state_off to R.string.torch_off
+            engine.flashMode == ImageCapture.FLASH_MODE_ON -> R.string.state_on to R.string.flash_on
+            engine.flashMode == ImageCapture.FLASH_MODE_AUTO -> R.string.state_auto to R.string.flash_auto
+            else -> R.string.state_off to R.string.flash_off
+        }
+        flashButton.text = getString(shortLabel)
+        flashButton.contentDescription = getString(fullLabel)
+        flashButton.isSelected = shortLabel != R.string.state_off
         liveButton.visibility = if (!video && engine.liveAvailable) View.VISIBLE else View.GONE
         liveButton.text = getString(
             when (settings.liveMode) {
@@ -645,6 +772,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         exposureButton.visibility = if (exposure) View.VISIBLE else View.GONE
         focusButton.visibility = if (caps.minFocusDistance > 0f) View.VISIBLE else View.GONE
         focusButton.text = getString(if (manualFocus != null) R.string.focus_manual else R.string.focus_auto)
+        focusButton.isSelected = manualFocus != null
+        exposureButton.isSelected = adjusting == Adjust.EXPOSURE
         adjustPanel.visibility = if (adjusting == Adjust.NONE) View.GONE else View.VISIBLE
 
         settingsButton.visibility = if (recording) View.INVISIBLE else View.VISIBLE
@@ -656,6 +785,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         modeVideo.isSelected = video
         modePhoto.isEnabled = !recording
         modeVideo.isEnabled = !recording
+        findViewById<View>(R.id.modeTrack).alpha = if (recording) 0.4f else 1f
+        moveModeBubble(video)
         shutter.setImageResource(
             when {
                 recording -> R.drawable.shutter_stop
@@ -688,7 +819,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     /** Tombol volume berfungsi sebagai shutter. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val volume = keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-        if (volume && permissionPanel.visibility != View.VISIBLE) {
+        if (volume && permissionPanel.visibility != View.VISIBLE && !settingsPanel.isOpen) {
             if (event.repeatCount == 0 && shutter.isEnabled) onShutter()
             return true
         }

@@ -46,9 +46,9 @@
     <string name="delete_failed">File tidak dapat dihapus.</string>
     <string name="play">Putar video</string>
     <string name="video_failed">Video tidak dapat diputar.</string>
-    <string name="live_off">Live: Off</string>
-    <string name="live_on">Live: On</string>
-    <string name="live_auto">Live: Auto</string>
+    <string name="live_off">Live Off</string>
+    <string name="live_on">Live On</string>
+    <string name="live_auto">Live Auto</string>
     <string name="live_badge">LIVE</string>
     <string name="live_photo">Live Photo</string>
     <string name="live_still">Tidak ada gerakan: disimpan sebagai foto biasa.</string>
@@ -69,4 +69,7 @@
     <string name="live_no_audio">Live Photo disimpan tanpa suara.</string>
     <string name="live_reduced">Resolusi klip Live diturunkan agar sesuai kemampuan kamera.</string>
     <string name="live_unpacked">Live Photo tersimpan untuk AeroCam, tetapi format Motion Photo tidak bisa dibuat.</string>
+    <string name="state_off">Off</string>
+    <string name="state_on">On</string>
+    <string name="state_auto">Auto</string>
 </resources>

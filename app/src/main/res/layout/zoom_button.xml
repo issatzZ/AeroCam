@@ -2,7 +2,6 @@
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="48dp"
     android:layout_height="40dp"
-    android:background="@drawable/selectable_pill"
     android:gravity="center"
-    android:textColor="@color/mode_text"
+    android:textColor="@color/mode_label"
     android:textSize="13sp" />

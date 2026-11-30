@@ -1,12 +1,20 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.3.2: **kamera normal, galeri internal, dan Live Photo**.
+Versi 0.3.4: **kamera normal, galeri internal, Live Photo (perbaikan lag), dan tampilan kaca**.
 
-> Status verifikasi: proyek ini **belum pernah di-compile menjadi APK dan belum diuji di HP**.
-> Lingkungan tempat kode ditulis tidak bisa mengakses server dependensi Android. Yang sudah
-> dicek: tidak ada error sintaks Kotlin yang terdeteksi, XML valid, dan referensi resource
-> lengkap. Error tipe/API baru bisa terlihat saat build pertama.
+> Status verifikasi: v0.3.2 sudah berhasil di-build di GitHub Actions dan kameranya jalan di HP.
+> Perubahan tampilan v0.3.3 dan perbaikan lag v0.3.4 **belum di-build menjadi APK dan belum diuji di HP**.
+
+## Tampilan dan pengaturan
+- Layar kamera memakai tombol kaca melayang, dok bawah, dan gelembung Foto/Video yang bergeser.
+- Kaca dibuat dari gradien dan tepi berkilau. **Tidak ada blur langsung** di atas preview agar ringan.
+- Pengaturan berupa lembar kaca berisi Foto, Video, Live Photo, Tampilan, dan Penyimpanan.
+  Latarnya satu cuplikan preview yang diburamkan sekali saat panel dibuka.
+- Tampilan: intensitas kaca, Mode ringan (kaca datar, tanpa blur dan animasi), animasi, grid,
+  getaran. HP yang ditandai Android sebagai ber-RAM rendah memakai Mode ringan sejak awal.
+- Opsi yang tidak didukung kamera tidak ditampilkan.
+- Galeri dan viewer hanya mendapat gaya tombol dan panel baru; susunannya tetap.
 
 ## Cara build APK
 
@@ -14,7 +22,7 @@ Versi 0.3.2: **kamera normal, galeri internal, dan Live Photo**.
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.3.2"
+       git init && git add . && git commit -m "AeroCam 0.3.4"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -53,9 +61,14 @@ APK release (`assembleRelease`) harus ditandatangani dengan keystore milik sendi
 - Penanganan izin ditolak, kamera dipakai aplikasi lain, penyimpanan hampir penuh,
   konfigurasi tidak didukung.
 - Ringan: hanya use case mode aktif yang berjalan, kamera dilepas saat aplikasi tidak aktif,
-  panel kaca berupa warna transparan tanpa blur, tanpa izin internet.
+  panel kaca tanpa blur langsung di atas preview, tanpa izin internet.
 
 ## Live Photo
+- **Prioritas** (Pengaturan > Live Photo): "Gerakan mulus" (bawaan) memakai mode jepret latensi
+  rendah dengan JPEG 97 selama Live aktif. "Kualitas foto" memakai mode kualitas maksimum, yang
+  di sebagian HP menahan frame saat memotret. Saat Live mati, foto selalu memakai kualitas maksimum.
+- **Klip terakhir** menampilkan fps dan jeda terpanjang antar frame, untuk membandingkan setelan.
+- APK dari `assembleDebug` dibuat tidak debuggable agar pemrosesan frame tidak diperlambat.
 - Mati secara default. Saat mati, mikrofon, buffer, dan encoder tidak berjalan.
 - Tombol **Live**: Off, On, Auto. Di Pengaturan: durasi (1,5 / 3 / 4 detik), resolusi klip, suara.
 - **Format:** Android Motion Photo 1.0, satu file `..._MP.jpg` berisi foto asli, metadata XMP,
@@ -85,7 +98,7 @@ APK release (`assembleRelease`) harus ditandatangani dengan keystore milik sendi
 | Tahap | Isi |
 |---|---|
 | 4 | Stabilisasi: deteksi OIS/EIS, mode sesuai kemampuan |
-| 5 | HDR (CameraX Extensions), akses lensa fisik terpisah, glass UI final, pengaturan tampilan, Lightweight Mode |
+| 5 | HDR (CameraX Extensions), akses lensa fisik terpisah, penyempurnaan akhir tampilan |
 
 Catatan:
 - Galeri tidak meminta izin membaca seluruh media. Di Android 10+, setelah aplikasi
@@ -101,6 +114,10 @@ Catatan:
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+- [ ] Tombol atas, zoom, dan dok bawah tidak terpotong atau saling menimpa.
+- [ ] Pengaturan: buka tiap kategori, ubah nilai, kembali lewat tombol panah dan tombol Back HP.
+- [ ] Ubah resolusi dari panel, lalu ambil foto/video dan cek hasilnya.
+- [ ] Intensitas kaca, Mode ringan, dan animasi langsung berubah.
 - [ ] Izin: tolak lalu izinkan; aplikasi tidak crash.
 - [ ] Foto belakang dan depan muncul di galeri bawaan, orientasi benar (potret dan landscape).
 - [ ] Tiap pilihan resolusi: cek ukuran file hasil di info foto.
@@ -135,10 +152,10 @@ Catatan:
       camera/       mesin CameraX dan deteksi kemampuan
       gallery/      grid, viewer, zoom, pemutar video
       livephoto/    buffer, encoder, penyimpanan, database, pilih frame
-      settings/     preferensi dan dialog pengaturan
+      settings/     preferensi, isi menu, dan panel pengaturan
       storage/      tujuan simpan MediaStore
       permissions/  izin per versi Android
-      ui/           layar kamera dan grid
+      ui/           layar kamera, komponen kaca, dan grid
       utils/        format teks
 
 Folder `stabilization/` dibuat saat tahapnya dikerjakan. Tes logika buffer dan format Motion Photo ada di `tools/`.
