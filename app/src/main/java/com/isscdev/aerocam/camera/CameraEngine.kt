@@ -78,6 +78,7 @@ class CameraEngine(
         fun onLiveResult(result: LiveResult)
         fun onLiveUnavailable()
         fun onLiveReduced()
+        fun onStabilizationChanged()
     }
 
     var mode = CaptureMode.PHOTO
@@ -91,6 +92,9 @@ class CameraEngine(
     var torchOn = false
         private set
     var camera: Camera? = null
+        private set
+    /** Mode yang dipasang pada sesi video yang sedang berjalan. */
+    var activeStabilization = StabilizationMode.OFF
         private set
 
     val isRecording: Boolean get() = recording != null
@@ -108,6 +112,10 @@ class CameraEngine(
     /** Kamera (depan/belakang) yang terbukti gagal menjalankan Live Photo di sesi ini. */
     private val liveFailed = mutableSetOf<Boolean>()
     private val handler = Handler(Looper.getMainLooper())
+    /** Kemampuan tidak berubah selama aplikasi berjalan, jadi cukup dibaca sekali per kamera. */
+    private val capabilityCache = HashMap<Boolean, CameraCapabilities>()
+    /** Mode stabilisasi yang gagal di sesi ini, per kamera. */
+    private val blockedStabilization = HashMap<Boolean, Set<StabilizationMode>>()
 
     val liveAvailable: Boolean
         get() = LiveFrameEncoder.deviceSupported && front !in liveFailed
@@ -118,7 +126,17 @@ class CameraEngine(
     private val zoomObserver = Observer<ZoomState> { listener.onZoomChanged(it) }
     private val stateObserver = Observer<CameraState> { state ->
         val error = state.error
-        if (error != null) listener.onCameraError(describe(error.code))
+        if (error != null && error.code == CameraState.ERROR_STREAM_CONFIG &&
+            activeStabilization != StabilizationMode.OFF && !isRecording
+        ) {
+            // Sebagian perangkat baru menolak setelah sesi dibuka. Pasang ulang tanpa mode itu.
+            blockStabilization(activeStabilization)
+            activeStabilization = StabilizationMode.OFF
+            handler.post {
+                bind()
+                listener.onStabilizationChanged()
+            }
+        } else if (error != null) listener.onCameraError(describe(error.code))
         else if (state.type == CameraState.Type.OPEN) listener.onCameraOpen()
     }
 
@@ -150,24 +168,33 @@ class CameraEngine(
         val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
 
         release()
+        var requested = StabilizationMode.OFF
         try {
             // Baca kemampuan sebelum bind agar resolusi dan FPS yang diminta valid.
             val info = selector.filter(provider.availableCameraInfos).first()
-            capabilities = CameraCapabilities.read(info)
+            capabilities = capabilityCache.getOrPut(front) { CameraCapabilities.read(info) }
+            if (mode == CaptureMode.VIDEO) {
+                requested = Stabilization.resolve(
+                    settings.stabilization, capabilities.videoStabilization,
+                    capabilities.previewStabilization, blockedStabilization[front].orEmpty()
+                )
+            }
 
             val ratio = if (mode == CaptureMode.PHOTO) photoAspect()
                 else AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
-            val newPreview = Preview.Builder()
+            val previewBuilder = Preview.Builder()
                 .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
                 .setTargetRotation(rotation)
-                .build()
+            // Berlaku juga untuk rekaman karena keduanya diikat dalam satu sesi.
+            if (requested == StabilizationMode.ENHANCED) previewBuilder.setPreviewStabilizationEnabled(true)
+            val newPreview = previewBuilder.build()
             newPreview.surfaceProvider = previewView.surfaceProvider
             preview = newPreview
 
             val wantLive = mode == CaptureMode.PHOTO && settings.liveMode != 0 && liveAvailable
             var output: UseCase = if (mode == CaptureMode.PHOTO) {
                 buildImageCapture(favorMotion = wantLive && settings.liveSmooth)
-            } else buildVideoCapture()
+            } else buildVideoCapture(requested)
             var liveRejected = false
             var liveLowered = false
             fun bindLive(): Camera? = try {
@@ -193,6 +220,7 @@ class CameraEngine(
             val bound = liveBound ?: provider.bindToLifecycle(activity, selector, newPreview, output)
             resumeLiveAudio()
             camera = bound
+            activeStabilization = requested
             torchOn = false
             bound.cameraInfo.zoomState.observe(activity, zoomObserver)
             bound.cameraInfo.cameraState.observe(activity, stateObserver)
@@ -202,10 +230,23 @@ class CameraEngine(
         } catch (e: Exception) {
             closeLive()
             Log.e(TAG, "Bind kamera gagal", e)
+            if (requested != StabilizationMode.OFF) {
+                // Coba mode berikutnya; setiap kegagalan memblokir satu mode sehingga pasti berakhir.
+                blockStabilization(requested)
+                bind()
+                listener.onStabilizationChanged()
+                return
+            }
+            // Gagal juga tanpa stabilisasi: penyebabnya bukan stabilisasi.
+            blockedStabilization.remove(front)
             listener.onCameraError(
                 "Konfigurasi kamera ini tidak didukung. Coba turunkan resolusi atau FPS di Pengaturan."
             )
         }
+    }
+
+    private fun blockStabilization(failed: StabilizationMode) {
+        blockedStabilization[front] = blockedStabilization[front].orEmpty() + failed
     }
 
     private val lowMemory: Boolean by lazy {
@@ -296,6 +337,7 @@ class CameraEngine(
         }
         provider?.unbindAll()
         camera = null
+        activeStabilization = StabilizationMode.OFF
         preview = null
         imageCapture = null
         videoCapture = null
@@ -341,7 +383,7 @@ class CameraEngine(
             .also { imageCapture = it }
     }
 
-    private fun buildVideoCapture(): VideoCapture<Recorder> {
+    private fun buildVideoCapture(stabilization: StabilizationMode): VideoCapture<Recorder> {
         val height = capabilities.resolveHeight(settings.videoHeight)
         val quality = CameraCapabilities.qualityFor(height)
         val recorder = Recorder.Builder()
@@ -350,6 +392,7 @@ class CameraEngine(
             )
             .build()
         val builder = VideoCapture.Builder(recorder).setTargetRotation(rotation)
+        if (stabilization == StabilizationMode.STANDARD) builder.setVideoStabilizationEnabled(true)
         val fps = settings.videoFps
         if (fps in capabilities.fpsFor(height)) builder.setTargetFrameRate(Range(fps, fps))
         return builder.build().also { videoCapture = it }
@@ -368,6 +411,8 @@ class CameraEngine(
     }
 
     fun setRotation(value: Int) {
+        // Sensor mengirim banyak pembacaan per detik; hanya perubahan yang diteruskan.
+        if (value == rotation) return
         rotation = value
         imageCapture?.targetRotation = value
         imageAnalysis?.targetRotation = value

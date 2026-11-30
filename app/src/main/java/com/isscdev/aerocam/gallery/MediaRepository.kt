@@ -32,6 +32,12 @@ object MediaRepository {
         return if (newestFirst) ascending.reversed() else ascending
     }
 
+    /** Media terbaru saja, untuk thumbnail kamera. Tidak memuat seluruh daftar. */
+    fun latest(context: Context): MediaItem? = listOfNotNull(
+        query(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, 1).firstOrNull(),
+        query(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, 1).firstOrNull()
+    ).maxByOrNull { it.dateAdded }
+
     /** Tandai foto yang punya salinan klip sebagai Live Photo. */
     private fun pair(context: Context, items: List<MediaItem>): List<MediaItem> {
         val store = LiveStore.get(context)
@@ -46,7 +52,8 @@ object MediaRepository {
         }
     }
 
-    private fun query(context: Context, collection: Uri, video: Boolean): List<MediaItem> {
+    /** [limit] membatasi baris yang dibaca, dimulai dari yang terbaru. */
+    private fun query(context: Context, collection: Uri, video: Boolean, limit: Int = Int.MAX_VALUE): List<MediaItem> {
         @Suppress("DEPRECATION")
         val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.MediaColumns.RELATIVE_PATH
@@ -62,10 +69,11 @@ object MediaRepository {
         if (video) projection += MediaStore.Video.Media.DURATION
 
         val result = mutableListOf<MediaItem>()
+        val order = "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC"
         context.contentResolver.query(
-            collection, projection.toTypedArray(), "$pathColumn LIKE ?", arrayOf(pattern), null
+            collection, projection.toTypedArray(), "$pathColumn LIKE ?", arrayOf(pattern), order
         )?.use { cursor ->
-            while (cursor.moveToNext()) {
+            while (result.size < limit && cursor.moveToNext()) {
                 result += MediaItem(
                     uri = ContentUris.withAppendedId(collection, cursor.getLong(0)),
                     isVideo = video,

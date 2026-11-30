@@ -18,6 +18,8 @@ import java.util.concurrent.Executors
 object LivePhotoSaver {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    /** Hanya disentuh dari thread [io]. */
+    private var orphansChecked = false
 
     fun save(context: Context, photo: Uri, clip: LiveClip, done: (LiveResult) -> Unit) {
         val app = context.applicationContext
@@ -43,7 +45,11 @@ object LivePhotoSaver {
     private fun write(context: Context, photo: Uri, clip: LiveClip): LiveResult {
         val resolver = context.contentResolver
         val store = LiveStore.get(context)
-        runCatching { store.removeOrphans() }
+        // Memeriksa semua tautan butuh satu query per Live Photo, jadi tidak diulang tiap jepretan.
+        if (!orphansChecked) {
+            orphansChecked = true
+            runCatching { store.removeOrphans() }
+        }
         val originalName = displayName(context, photo) ?: error("Foto utama tidak ditemukan")
         val base = originalName.substringBeforeLast('.')
         val clipFile = File(store.clipDirectory(), "$base.mp4")

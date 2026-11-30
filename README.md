@@ -1,10 +1,10 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.3.4: **kamera normal, galeri internal, Live Photo (perbaikan lag), dan tampilan kaca**.
+Versi 0.4.0: **kamera normal, galeri internal, Live Photo, stabilisasi video, dan tampilan kaca**.
 
-> Status verifikasi: v0.3.2 sudah berhasil di-build di GitHub Actions dan kameranya jalan di HP.
-> Perubahan tampilan v0.3.3 dan perbaikan lag v0.3.4 **belum di-build menjadi APK dan belum diuji di HP**.
+> Status verifikasi: v0.3.4 sudah terpasang di HP dan lag Live Photo dilaporkan hilang.
+> Perubahan v0.4.0 **belum di-build menjadi APK dan belum diuji di HP**.
 
 ## Tampilan dan pengaturan
 - Layar kamera memakai tombol kaca melayang, dok bawah, dan gelembung Foto/Video yang bergeser.
@@ -22,7 +22,7 @@ Versi 0.3.4: **kamera normal, galeri internal, Live Photo (perbaikan lag), dan t
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.3.4"
+       git init && git add . && git commit -m "AeroCam 0.4.0"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -94,10 +94,39 @@ APK release (`assembleRelease`) harus ditandatangani dengan keystore milik sendi
 - Viewer: putar gerakan, pilih frame (disimpan sebagai foto baru, foto utama tidak ditimpa),
   bagikan atau export sebagai foto biasa, Motion Photo, atau MP4.
 
+## Stabilisasi video
+- Memakai stabilisasi bawaan perangkat lewat CameraX. AeroCam tidak mengolah frame sendiri.
+- Hanya berlaku di mode **Video**. Foto dan Live Photo tidak diberi pengaturan stabilisasi.
+- Yang ditampilkan mengikuti laporan perangkat:
+  - **Standar**: video stabilization bawaan. Sudut pandang preview dan hasil rekaman bisa berbeda.
+  - **Enhanced**: preview stabilization (Android 13+); preview dan rekaman sama-sama distabilkan.
+  - **Otomatis** (bawaan): Enhanced jika ada, jika tidak Standar.
+- Jika tidak ada yang didukung, tombol **Stabil** disembunyikan dan Pengaturan > Video
+  menulis "Tidak didukung kamera ini".
+- Jika kamera menolak suatu mode, AeroCam mencoba mode berikutnya sampai tanpa stabilisasi.
+- **Mode terpasang** berarti mode yang diminta dan diterima kamera. Itu bukan ukuran hasilnya;
+  bandingkan rekaman sambil berjalan dengan Otomatis dan Mati.
+- Stabilisasi elektronik bisa memotong tepi gambar.
+- **OIS** hanya ditampilkan sebagai informasi ("Terdeteksi" atau "Tidak dilaporkan").
+  AeroCam tidak mengatur dan tidak menirukan OIS.
+
+## Perbaikan performa dan bug di 0.4.0
+- Saat merekam, layar tidak lagi diperbarui seluruhnya pada setiap laporan status.
+- Thumbnail kamera hanya membaca media terbaru, bukan seluruh daftar.
+- Pembersihan klip Live yang tertinggal berjalan sekali per sesi aplikasi, bukan tiap foto.
+- Mematikan mikrofon Live tidak lagi menahan thread tampilan.
+- Sensor orientasi hanya meneruskan perubahan arah ke kamera.
+- Kemampuan kamera dibaca sekali per kamera.
+- Galeri mendekode paling banyak tiga thumbnail bersamaan dan memakai cache langsung.
+- Batas ukuran foto di viewer diturunkan dari 3072 ke 2560 piksel (hanya tampilan).
+- Bug: ganti mode atau kamera saat foto masih diproses bisa membatalkan foto. Tombolnya
+  sekarang diabaikan sampai foto selesai diproses.
+
+Dampaknya terhadap kelancaran di HP belum diukur.
+
 ## Belum ada (sengaja tidak diberi tombol)
 | Tahap | Isi |
 |---|---|
-| 4 | Stabilisasi: deteksi OIS/EIS, mode sesuai kemampuan |
 | 5 | HDR (CameraX Extensions), akses lensa fisik terpisah, penyempurnaan akhir tampilan |
 
 Catatan:
@@ -114,6 +143,14 @@ Catatan:
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+- [ ] Pengaturan > Video: catat isi Stabilisasi, Mode terpasang, dan OIS.
+- [ ] Jika tombol Stabil ada: ganti tiap pilihan; preview kembali normal setiap kali.
+- [ ] Rekam sambil berjalan dengan Otomatis lalu Mati, bandingkan hasil dan sudut pandang.
+- [ ] Stabilisasi pada 720p dan 1080p, 30 fps, kamera depan dan belakang.
+- [ ] Mode Foto tidak menampilkan tombol Stabil.
+- [ ] Rekam lebih dari 1 menit: waktu berjalan, jeda/lanjut normal.
+- [ ] Tekan ganti mode atau kamera tepat setelah shutter: foto tetap tersimpan.
+- [ ] Live: matikan lalu nyalakan cepat beberapa kali, suara tetap terekam.
 - [ ] Tombol atas, zoom, dan dok bawah tidak terpotong atau saling menimpa.
 - [ ] Pengaturan: buka tiap kategori, ubah nilai, kembali lewat tombol panah dan tombol Back HP.
 - [ ] Ubah resolusi dari panel, lalu ambil foto/video dan cek hasilnya.
@@ -149,7 +186,7 @@ Catatan:
 
 ## Struktur
     app/src/main/java/com/isscdev/aerocam/
-      camera/       mesin CameraX dan deteksi kemampuan
+      camera/       mesin CameraX, deteksi kemampuan, dan aturan stabilisasi
       gallery/      grid, viewer, zoom, pemutar video
       livephoto/    buffer, encoder, penyimpanan, database, pilih frame
       settings/     preferensi, isi menu, dan panel pengaturan
@@ -158,4 +195,4 @@ Catatan:
       ui/           layar kamera, komponen kaca, dan grid
       utils/        format teks
 
-Folder `stabilization/` dibuat saat tahapnya dikerjakan. Tes logika buffer dan format Motion Photo ada di `tools/`.
+Tes logika (buffer Live, format Motion Photo, kelancaran, blur, dan stabilisasi) ada di `tools/`.

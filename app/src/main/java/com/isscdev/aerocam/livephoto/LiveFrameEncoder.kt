@@ -129,6 +129,8 @@ class LiveFrameEncoder(
                 width shr shift, height shr shift, flipRows, flipColumns
             )
         }
+        // Pengaman bila encoder mengubah timestamp sehingga entri lama tidak pernah diambil.
+        if (motionByPts.size > 120) motionByPts.clear()
         motionByPts[ptsUs] = motion.isMoving(image.planes[0].buffer, image.planes[0].rowStride, width, height)
 
         // Keyframe besar dan berat di-encode, jadi cukup satu per detik.
@@ -269,6 +271,11 @@ class LiveFrameEncoder(
     companion object {
         private const val TAG = "LiveFrameEncoder"
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+
+        /** Membaca daftar codec lebih awal di background supaya pembukaan kamera tidak menunggu. */
+        fun warmUp() {
+            if (deviceSupported) supportsSize(640, 480)
+        }
 
         /** Apakah encoder H.264 perangkat sanggup ukuran ini. */
         fun supportsSize(width: Int, height: Int): Boolean =

@@ -21,6 +21,8 @@ import com.isscdev.aerocam.utils.Format
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class GalleryActivity : ComponentActivity() {
@@ -28,6 +30,8 @@ class GalleryActivity : ComponentActivity() {
     private var newestFirst = true
     private var loading: Job? = null
     private val adapter = GridAdapter()
+    /** Saat grid digulir cepat, paling banyak tiga thumbnail didekode bersamaan. */
+    private val decodeGate = Semaphore(3)
     private lateinit var empty: TextView
     private lateinit var sortButton: Button
 
@@ -79,9 +83,13 @@ class GalleryActivity : ComponentActivity() {
         loading = lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { MediaRepository.load(app, order) } }
             if (result.isFailure) Toast.makeText(app, R.string.gallery_failed, Toast.LENGTH_SHORT).show()
-            items = result.getOrDefault(emptyList())
-            @Suppress("NotifyDataSetChanged")
-            adapter.notifyDataSetChanged()
+            val loaded = result.getOrDefault(emptyList())
+            // Tidak ada perubahan: biarkan grid agar thumbnail tidak berkedip.
+            if (loaded != items) {
+                items = loaded
+                @Suppress("NotifyDataSetChanged")
+                adapter.notifyDataSetChanged()
+            }
             empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         }
     }
@@ -101,7 +109,8 @@ class GalleryActivity : ComponentActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
             holder.job?.cancel()
-            holder.image.setImageDrawable(null)
+            val cached = Images.cache.get("${item.uri}@320")
+            holder.image.setImageBitmap(cached)
             val live = item.motion != null
             holder.badge.visibility = if (item.isVideo || live) View.VISIBLE else View.GONE
             holder.badge.text =
@@ -114,8 +123,10 @@ class GalleryActivity : ComponentActivity() {
                 }
             )
             val app = applicationContext
-            holder.job = lifecycleScope.launch {
-                val bitmap = withContext(Dispatchers.IO) { Images.thumbnail(app, item.uri, 320) }
+            holder.job = if (cached != null) null else lifecycleScope.launch {
+                val bitmap = decodeGate.withPermit {
+                    withContext(Dispatchers.IO) { Images.thumbnail(app, item.uri, 320) }
+                }
                 holder.image.setImageBitmap(bitmap)
             }
             holder.itemView.setOnClickListener {

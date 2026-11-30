@@ -77,6 +77,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("video_height", 1080)
         set(v) = prefs.edit().putInt("video_height", v).apply()
 
+    /** Nilai [com.isscdev.aerocam.camera.Stabilization]; bawaan otomatis. */
+    var stabilization: Int
+        get() = prefs.getInt("stabilization", 1)
+        set(v) = prefs.edit().putInt("stabilization", v).apply()
+
     var videoFps: Int
         get() = prefs.getInt("video_fps", 30)
         set(v) = prefs.edit().putInt("video_fps", v).apply()

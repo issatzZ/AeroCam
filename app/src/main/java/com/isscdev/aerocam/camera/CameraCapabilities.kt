@@ -11,6 +11,7 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.DynamicRange
+import androidx.camera.core.Preview
 import androidx.camera.video.Quality
 import androidx.camera.video.Recorder
 import com.isscdev.aerocam.livephoto.LiveFrameEncoder
@@ -26,7 +27,11 @@ class CameraCapabilities(
     /** Ukuran stream YUV kamera yang juga sanggup di-encode, maksimal 1080p. */
     val liveSizes: List<Size> = emptyList(),
     /** true jika timestamp sensor memakai jam boottime. */
-    val bootTimeClock: Boolean = false
+    val bootTimeClock: Boolean = false,
+    /** Lensa melaporkan stabilisasi optik (OIS). */
+    val opticalStabilization: Boolean = false,
+    val videoStabilization: Boolean = false,
+    val previewStabilization: Boolean = false
 ) {
     /** Rasio klip mengikuti foto, supaya sudut pandangnya sama. */
     fun liveSizesFor(wide: Boolean): List<Size> = liveSizes.filter {
@@ -94,8 +99,19 @@ class CameraCapabilities(
             val bootTime = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
                 CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
 
+            val optical = c2.getCameraCharacteristic(
+                CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION
+            )?.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
+            val videoStab = runCatching {
+                Recorder.getVideoCapabilities(info).isStabilizationSupported()
+            }.getOrDefault(false)
+            val previewStab = runCatching {
+                Preview.getPreviewCapabilities(info).isStabilizationSupported()
+            }.getOrDefault(false)
+
             return CameraCapabilities(
-                photo, heights, fps, info.hasFlashUnit(), minFocus, live, bootTime
+                photo, heights, fps, info.hasFlashUnit(), minFocus, live, bootTime,
+                optical, videoStab, previewStab
             )
         }
     }

@@ -72,4 +72,9 @@
     <string name="state_off">Off</string>
     <string name="state_on">On</string>
     <string name="state_auto">Auto</string>
+    <string name="stab_off">Stabil Off</string>
+    <string name="stab_standard">Stabil Standar</string>
+    <string name="stab_enhanced">Stabil Enhanced</string>
+    <string name="stab_auto">Stabil Auto</string>
+    <string name="stab_changed">Mode stabilisasi disesuaikan karena kombinasi ini ditolak kamera.</string>
 </resources>

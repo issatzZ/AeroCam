@@ -39,9 +39,12 @@ import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
 import com.isscdev.aerocam.camera.CameraEngine
 import com.isscdev.aerocam.camera.CaptureMode
+import com.isscdev.aerocam.camera.Stabilization
+import com.isscdev.aerocam.camera.StabilizationMode
 import com.isscdev.aerocam.gallery.GalleryActivity
 import com.isscdev.aerocam.gallery.Images
 import com.isscdev.aerocam.gallery.MediaRepository
+import com.isscdev.aerocam.livephoto.LiveFrameEncoder
 import com.isscdev.aerocam.livephoto.LiveResult
 import com.isscdev.aerocam.permissions.Permissions
 import com.isscdev.aerocam.settings.AppSettings
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private lateinit var statusText: TextView
     private lateinit var flashButton: Button
     private lateinit var focusButton: Button
+    private lateinit var stabButton: Button
     private lateinit var exposureButton: Button
     private lateinit var settingsButton: ImageButton
     private lateinit var adjustPanel: LinearLayout
@@ -121,7 +125,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         override fun categories(): List<SettingCategory> = SettingsMenu(settings).build(
             CameraSnapshot(
                 engine.capabilities, engine.front, engine.liveAvailable,
-                engine.widePhoto, engine.activeLiveSize
+                engine.widePhoto, engine.activeLiveSize,
+                if (engine.mode == CaptureMode.VIDEO) engine.activeStabilization else null
             ),
             storage.freeBytes(),
             ::openGallery
@@ -190,6 +195,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
 
         settings = AppSettings(this)
         previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
+        // Daftar codec dibaca di background sambil penyedia kamera disiapkan.
+        Thread({ LiveFrameEncoder.warmUp() }, "codec-warmup").start()
         storage = MediaStorage(this)
         engine = CameraEngine(this, previewView, settings, storage, this)
         onBackPressedDispatcher.addCallback(this, panelBack)
@@ -258,6 +265,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         liveButton = findViewById(R.id.liveButton)
         liveBadge = findViewById(R.id.liveBadge)
         focusButton = findViewById(R.id.focusButton)
+        stabButton = findViewById(R.id.stabButton)
         exposureButton = findViewById(R.id.exposureButton)
         settingsButton = findViewById(R.id.settingsButton)
         adjustPanel = findViewById(R.id.adjustPanel)
@@ -295,6 +303,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             onShutter()
         }
         switchButton.setOnClickListener {
+            // Mengganti kamera saat foto diproses akan membatalkan foto itu.
+            if (photoPending) return@setOnClickListener
             haptic(it)
             cancelCountdown()
             resetAdjustments()
@@ -313,6 +323,20 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             engine.bind()
             updateUi()
             ensureLiveMic()
+        }
+        stabButton.setOnClickListener {
+            if (engine.isRecording) return@setOnClickListener
+            haptic(it)
+            val caps = engine.capabilities
+            val choices = Stabilization.choices(caps.videoStabilization, caps.previewStabilization)
+            if (choices.isEmpty()) return@setOnClickListener
+            val current = Stabilization.effectivePreference(
+                settings.stabilization, caps.videoStabilization, caps.previewStabilization
+            )
+            settings.stabilization = choices[(choices.indexOf(current) + 1) % choices.size]
+            resetAdjustments()
+            engine.bind()
+            updateUi()
         }
         pauseButton.setOnClickListener {
             if (paused) engine.resumeRecording() else engine.pauseRecording()
@@ -386,7 +410,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         modeBubble.isSelected = true
 
         listOf(
-            flashButton, liveButton, focusButton, exposureButton, settingsButton,
+            flashButton, liveButton, stabButton, focusButton, exposureButton, settingsButton,
             switchButton, pauseButton, galleryButton, shutter,
             findViewById<View>(R.id.grantButton), findViewById<View>(R.id.openSettingsButton)
         ).forEach {
@@ -479,7 +503,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun selectMode(mode: CaptureMode) {
-        if (engine.isRecording) return
+        if (engine.isRecording || photoPending) return
         cancelCountdown()
         resetAdjustments()
         engine.switchMode(mode)
@@ -570,9 +594,15 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         }
         if (event !is VideoRecordEvent.Finalize) {
             val time = Format.duration(event.recordingStats.recordedDurationNanos)
-            recordTime.text = if (paused) getString(R.string.paused_time, time) else getString(R.string.rec_time, time)
+            val label = if (paused) getString(R.string.paused_time, time) else getString(R.string.rec_time, time)
+            if (recordTime.text.toString() != label) recordTime.text = label
         }
-        updateUi()
+        // Tombol hanya berubah saat keadaan rekaman berubah, bukan pada tiap laporan status.
+        if (event is VideoRecordEvent.Start || event is VideoRecordEvent.Pause ||
+            event is VideoRecordEvent.Resume || event is VideoRecordEvent.Finalize
+        ) {
+            updateUi()
+        }
     }
 
     override fun onPhotoSaved(uri: Uri?) {
@@ -632,6 +662,12 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         updateUi()
     }
 
+    override fun onStabilizationChanged() {
+        toast(getString(R.string.stab_changed))
+        updateUi()
+        settingsPanel.refresh()
+    }
+
     override fun onPhotoFailed(message: String) {
         photoPending = false
         finishCaptureIfIdle()
@@ -677,12 +713,14 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         zoomStops.forEachIndexed { i, stop ->
             val button = zoomButtons.getChildAt(i) as? TextView ?: return@forEachIndexed
             val current = i == active && abs(state.zoomRatio - stop) > 0.05f
-            button.text = Format.zoom(if (current) state.zoomRatio else stop)
+            val label = Format.zoom(if (current) state.zoomRatio else stop)
+            if (button.text.toString() != label) button.text = label
             button.isSelected = i == active
         }
         val zoomable = state.maxZoomRatio > state.minZoomRatio
         zoomSlider.visibility = if (zoomable) View.VISIBLE else View.GONE
-        if (zoomable) {
+        // Posisi slider tidak ditimpa selagi digeser pengguna.
+        if (zoomable && !zoomSlider.isPressed) {
             val t = ln(state.zoomRatio / state.minZoomRatio) / ln(state.maxZoomRatio / state.minZoomRatio)
             zoomSlider.progress = (t * zoomSlider.max).roundToInt()
         }
@@ -759,6 +797,25 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         flashButton.text = getString(shortLabel)
         flashButton.contentDescription = getString(fullLabel)
         flashButton.isSelected = shortLabel != R.string.state_off
+        val stabChoices = Stabilization.choices(caps.videoStabilization, caps.previewStabilization)
+        stabButton.visibility = if (video && stabChoices.isNotEmpty()) View.VISIBLE else View.GONE
+        val stabPreference = Stabilization.effectivePreference(
+            settings.stabilization, caps.videoStabilization, caps.previewStabilization
+        )
+        stabButton.text = getString(
+            when {
+                stabPreference == Stabilization.PREF_OFF -> R.string.stab_off
+                // Pilihan pengguna ada, tetapi kamera menolaknya di sesi ini.
+                engine.activeStabilization == StabilizationMode.OFF -> R.string.stab_off
+                stabPreference == Stabilization.PREF_STANDARD -> R.string.stab_standard
+                stabPreference == Stabilization.PREF_ENHANCED &&
+                    engine.activeStabilization == StabilizationMode.ENHANCED -> R.string.stab_enhanced
+                stabPreference == Stabilization.PREF_ENHANCED -> R.string.stab_standard
+                else -> R.string.stab_auto
+            }
+        )
+        stabButton.isSelected = engine.activeStabilization != StabilizationMode.OFF
+        stabButton.isEnabled = !recording
         liveButton.visibility = if (!video && engine.liveAvailable) View.VISIBLE else View.GONE
         liveButton.text = getString(
             when (settings.liveMode) {
@@ -809,7 +866,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         thumbnailJob?.cancel()
         thumbnailJob = lifecycleScope.launch {
             val bitmap = withContext(Dispatchers.IO) {
-                runCatching { MediaRepository.load(app).firstOrNull() }.getOrNull()
+                runCatching { MediaRepository.latest(app) }.getOrNull()
                     ?.let { Images.thumbnail(app, it.uri, 192) }
             }
             galleryButton.setImageBitmap(bitmap)

@@ -339,7 +339,7 @@ class ViewerActivity : ComponentActivity() {
             val app = applicationContext
             val metrics = resources.displayMetrics
             // Cukup tajam untuk zoom, dibatasi agar hemat RAM.
-            val side = (maxOf(metrics.widthPixels, metrics.heightPixels) * 3 / 2).coerceAtMost(3072)
+            val side = (maxOf(metrics.widthPixels, metrics.heightPixels) * 3 / 2).coerceAtMost(2560)
             holder.job = lifecycleScope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
                     if (item.isVideo) Images.thumbnail(app, item.uri, 720) else Images.photo(app, item.uri, side)

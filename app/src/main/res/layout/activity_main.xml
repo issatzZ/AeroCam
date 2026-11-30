@@ -67,6 +67,8 @@
                         android:drawableStart="@drawable/ic_motion"
                         android:drawablePadding="4dp" />
 
+                    <Button android:id="@+id/stabButton" style="@style/CameraChip" />
+
                     <Button android:id="@+id/focusButton" style="@style/CameraChip" />
 
                     <Button

@@ -2,6 +2,8 @@ package com.isscdev.aerocam.settings
 
 import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
+import com.isscdev.aerocam.camera.Stabilization
+import com.isscdev.aerocam.camera.StabilizationMode
 import java.util.Locale
 
 /** Kondisi kamera saat ini yang menentukan opsi apa saja yang boleh ditampilkan. */
@@ -11,7 +13,9 @@ class CameraSnapshot(
     val liveAvailable: Boolean,
     val widePhoto: Boolean,
     /** Ukuran klip yang benar-benar diberikan kamera, jika Live sedang berjalan. */
-    val activeLiveSize: String?
+    val activeLiveSize: String?,
+    /** Mode yang terpasang saat ini; null bila kamera tidak sedang di mode video. */
+    val activeStabilization: StabilizationMode?
 )
 
 /** Menyusun kategori pengaturan. Opsi yang tidak didukung perangkat tidak dibuat. */
@@ -64,10 +68,44 @@ class SettingsMenu(private val settings: AppSettings) {
                 }
             }
         }
+        addStabilization(rows, camera)
         rows += SettingRow.Toggle("Rekam audio", settings.audio, rebind = false) {
             settings.audio = !settings.audio
         }
         return SettingCategory("video", "Video", summary, R.drawable.ic_video, rows)
+    }
+
+    private fun addStabilization(rows: MutableList<SettingRow>, camera: CameraSnapshot) {
+        val standard = camera.caps.videoStabilization
+        val enhanced = camera.caps.previewStabilization
+        val choices = Stabilization.choices(standard, enhanced)
+        if (choices.isEmpty()) {
+            rows += SettingRow.Info("Stabilisasi elektronik", "Tidak didukung kamera ini")
+        } else {
+            val current = Stabilization.effectivePreference(settings.stabilization, standard, enhanced)
+            rows += SettingRow.Choice(
+                "Stabilisasi", choices.map { stabilizationLabel(it) }, choices.indexOf(current), rebind = true
+            ) { settings.stabilization = choices[it] }
+            camera.activeStabilization?.let {
+                val text = when (it) {
+                    StabilizationMode.OFF -> "Mati"
+                    StabilizationMode.STANDARD -> "Standar"
+                    StabilizationMode.ENHANCED -> "Enhanced"
+                }
+                rows += SettingRow.Info("Mode terpasang", text)
+            }
+        }
+        // Hanya melaporkan apa yang dinyatakan hardware; AeroCam tidak mengatur OIS.
+        rows += SettingRow.Info(
+            "OIS (optik)", if (camera.caps.opticalStabilization) "Terdeteksi" else "Tidak dilaporkan"
+        )
+    }
+
+    private fun stabilizationLabel(preference: Int) = when (preference) {
+        Stabilization.PREF_AUTO -> "Otomatis"
+        Stabilization.PREF_STANDARD -> "Standar"
+        Stabilization.PREF_ENHANCED -> "Enhanced"
+        else -> "Mati"
     }
 
     private fun live(camera: CameraSnapshot): SettingCategory {

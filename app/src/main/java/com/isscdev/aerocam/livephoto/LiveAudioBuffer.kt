@@ -10,6 +10,7 @@ import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Menyimpan beberapa detik terakhir suara (AAC) di RAM agar suara sebelum shutter tersedia.
@@ -22,22 +23,29 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
     var format: MediaFormat? = null
         private set
 
+    /** Penanda milik satu sesi rekam, agar thread lama tidak ikut menulis ke sesi baru. */
     @Volatile
-    private var running = false
+    private var session: AtomicBoolean? = null
     private var thread: Thread? = null
 
     /** Hanya dipanggil setelah izin RECORD_AUDIO diberikan. */
     fun start() {
-        if (running) return
-        running = true
+        if (session?.get() == true) return
+        val alive = AtomicBoolean(true)
+        session = alive
         synchronized(samples) { samples.clear() }
-        thread = Thread({ capture() }, "live-audio").also { it.start() }
+        val previous = thread
+        thread = Thread({
+            // Ditunggu di sini, bukan di main thread, sampai mikrofon lama dilepas.
+            previous?.join(500)
+            if (alive.get()) capture(alive)
+        }, "live-audio").also { it.start() }
     }
 
+    /** Tidak menunggu: thread rekam berhenti sendiri dalam puluhan milidetik. */
     fun stop() {
-        running = false
-        thread?.join(500)
-        thread = null
+        session?.set(false)
+        session = null
     }
 
     val latestPtsUs: Long? get() = synchronized(samples) { samples.lastOrNull()?.ptsUs }
@@ -45,7 +53,7 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
     fun snapshot(): List<Sample> = synchronized(samples) { samples.toList() }
 
     @SuppressLint("MissingPermission")
-    private fun capture() {
+    private fun capture(alive: AtomicBoolean) {
         var record: AudioRecord? = null
         var codec: MediaCodec? = null
         try {
@@ -76,7 +84,7 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
             val info = MediaCodec.BufferInfo()
             var framesRead = 0L
             var lastPts = 0L
-            while (running) {
+            while (alive.get()) {
                 val read = input.read(pcm, 0, pcm.size)
                 if (read <= 0) break
                 var pts = startTimeUs(input, timestamp, framesRead, read / 2)
@@ -92,12 +100,12 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
                     }
                     encoder.queueInputBuffer(index, 0, read, pts, 0)
                 }
-                drain(encoder, info)
+                drain(encoder, info, alive)
             }
         } catch (e: Exception) {
             Log.w("LiveAudioBuffer", "Suara Live Photo tidak tersedia", e)
         } finally {
-            running = false
+            alive.set(false)
             record?.let {
                 runCatching { it.stop() }
                 it.release()
@@ -120,7 +128,7 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
         return now / 1000 - frames * 1_000_000L / RATE
     }
 
-    private fun drain(encoder: MediaCodec, info: MediaCodec.BufferInfo) {
+    private fun drain(encoder: MediaCodec, info: MediaCodec.BufferInfo, alive: AtomicBoolean) {
         while (true) {
             val index = encoder.dequeueOutputBuffer(info, 0)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -135,6 +143,7 @@ class LiveAudioBuffer(private val bootTimeClock: Boolean) {
                 output.position(info.offset)
                 output.get(data)
                 synchronized(samples) {
+                    if (!alive.get()) return@synchronized
                     samples.addLast(Sample(data, info.presentationTimeUs, keyFrame = true, moving = false))
                     // Cukup untuk pre-roll, batas tunggu pengambilan 10 detik, dan post-roll.
                     while (samples.first().ptsUs < info.presentationTimeUs - 16_000_000) {
