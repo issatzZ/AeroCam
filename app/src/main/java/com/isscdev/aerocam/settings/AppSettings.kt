@@ -2,6 +2,7 @@ package com.isscdev.aerocam.settings
 
 import android.app.ActivityManager
 import android.content.Context
+import com.isscdev.aerocam.camera.PhotoRatio
 
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("aerocam", Context.MODE_PRIVATE)
@@ -59,18 +60,48 @@ class AppSettings(context: Context) {
         set(v) = prefs.edit().putBoolean("live_audio", v).apply()
 
     /** "LEBARxTINGGI"; kosong berarti otomatis. Disimpan per kamera dan rasio. */
-    fun liveSize(front: Boolean, wide: Boolean): String =
-        prefs.getString("live_size_${front}_$wide", "") ?: ""
-    fun setLiveSize(front: Boolean, wide: Boolean, v: String) =
-        prefs.edit().putString("live_size_${front}_$wide", v).apply()
+    fun liveSize(front: Boolean, wide: Boolean, lens: String? = null): String =
+        prefs.getString("live_size_${slot(front, lens)}_$wide", "") ?: ""
+    fun setLiveSize(front: Boolean, wide: Boolean, v: String, lens: String? = null) =
+        prefs.edit().putString("live_size_${slot(front, lens)}_$wide", v).apply()
 
     var timerSeconds: Int
         get() = prefs.getInt("timer", 0)
         set(v) = prefs.edit().putInt("timer", v).apply()
 
-    /** Format "LEBARxTINGGI"; kosong berarti otomatis (tertinggi). Disimpan per kamera. */
-    fun photoSize(front: Boolean): String = prefs.getString("photo_size_$front", "") ?: ""
-    fun setPhotoSize(front: Boolean, v: String) = prefs.edit().putString("photo_size_$front", v).apply()
+    /** Rasio foto pilihan pengguna, berlaku untuk semua kamera. */
+    var photoRatio: PhotoRatio
+        get() = PhotoRatio.fromName(prefs.getString("photo_ratio", null)) ?: ratioFromOldChoice()
+        set(v) = prefs.edit().putString("photo_ratio", v.name).apply()
+
+    /** Sebelum 0.6.0 rasio mengikuti resolusi yang dipilih; pilihan itu dipertahankan. */
+    private fun ratioFromOldChoice(): PhotoRatio =
+        if (isWideKey(prefs.getString("photo_size_false", ""))) PhotoRatio.WIDE else PhotoRatio.STANDARD
+
+    private fun isWideKey(key: String?): Boolean {
+        val parts = key.orEmpty().split("x").mapNotNull { it.toIntOrNull() }
+        return parts.size == 2 && PhotoRatio.WIDE.accepts(parts[0], parts[1])
+    }
+
+    /**
+     * Format "LEBARxTINGGI"; kosong berarti otomatis. Disimpan per kamera, terpisah untuk
+     * 16:9 ([wide]) dan 4:3. Rasio 1:1 memakai pilihan 4:3.
+     */
+    fun photoSize(front: Boolean, lens: String?, wide: Boolean): String {
+        val base = "photo_size_${slot(front, lens)}"
+        if (!wide) return prefs.getString(base, "") ?: ""
+        return prefs.getString("${base}_wide", null)
+            // Pilihan 16:9 dari versi lama tersimpan di kunci tanpa akhiran.
+            ?: prefs.getString(base, "").takeIf { isWideKey(it) } ?: ""
+    }
+
+    fun setPhotoSize(front: Boolean, v: String, lens: String?, wide: Boolean) {
+        val base = "photo_size_${slot(front, lens)}"
+        prefs.edit().putString(if (wide) "${base}_wide" else base, v).apply()
+    }
+
+    /** Lensa tambahan menyimpan pilihannya sendiri; kunci kamera utama tidak berubah. */
+    private fun slot(front: Boolean, lens: String?) = if (lens == null) "$front" else "${front}_lens$lens"
 
     /** Tinggi video yang diinginkan: 720, 1080, atau 2160. */
     var videoHeight: Int

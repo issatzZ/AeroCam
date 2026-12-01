@@ -29,13 +29,16 @@ class GlassDrawable(
         /** Gelembung pilihan: tidak terlihat sama sekali bila tidak dipilih atau ditekan. */
         BUBBLE,
         /** Hanya kilau tepi, untuk digambar di atas gambar. */
-        RIM
+        RIM,
+        /** Pilihan zoom: warna aksen penuh bila terpilih. */
+        SOLID
     }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG)
     private val area = RectF()
     private val inner = RectF()
     private var selected = false
@@ -120,6 +123,13 @@ class GlassDrawable(
     override fun draw(canvas: Canvas) {
         if (area.isEmpty || (kind == Kind.BUBBLE && !selected && !pressed)) return
         val r = radius(area)
+        if (kind == Kind.SOLID) {
+            if (selected || pressed) {
+                solid.color = if (selected) ACCENT else PRESSED
+                canvas.drawRoundRect(area, r, r, solid)
+            }
+            return
+        }
         if (kind == Kind.RIM) {
             canvas.drawRoundRect(area, r, r, rim)
             return
@@ -154,4 +164,10 @@ class GlassDrawable(
 
     @Deprecated("Diperlukan oleh Drawable")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+    private companion object {
+        /** Sama dengan @color/accent. */
+        const val ACCENT = 0xFF8FC4F5.toInt()
+        const val PRESSED = 0x33FFFFFF
+    }
 }

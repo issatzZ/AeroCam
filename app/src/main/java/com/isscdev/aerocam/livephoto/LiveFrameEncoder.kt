@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
@@ -109,7 +110,14 @@ class LiveFrameEncoder(
             releaseCodec()
         }
         rotation = degrees
-        val c = codec ?: createCodec(image.width and 1.inv(), image.height and 1.inv())
+        // Rasio 1:1 datang sebagai area potong; rasio lain memakai seluruh frame.
+        val area = image.cropRect
+        val crop = LiveCrop.of(image.width, image.height, area.left, area.top, area.right, area.bottom)
+        if (codec != null && (crop.width != width || crop.height != height)) {
+            finish(emit = true)
+            releaseCodec()
+        }
+        val c = codec ?: createCodec(crop.width, crop.height)
 
         drain(c)
         val index = c.dequeueInputBuffer(0)
@@ -124,14 +132,19 @@ class LiveFrameEncoder(
             val dst = target.planes[i]
             val shift = if (i == 0) 0 else 1
             PlaneCopier.copy(
-                src.buffer, src.rowStride, src.pixelStride,
+                cropped(src.buffer, src.rowStride, src.pixelStride, crop.left shr shift, crop.top shr shift),
+                src.rowStride, src.pixelStride,
                 dst.buffer, dst.rowStride, dst.pixelStride,
                 width shr shift, height shr shift, flipRows, flipColumns
             )
         }
         // Pengaman bila encoder mengubah timestamp sehingga entri lama tidak pernah diambil.
         if (motionByPts.size > 120) motionByPts.clear()
-        motionByPts[ptsUs] = motion.isMoving(image.planes[0].buffer, image.planes[0].rowStride, width, height)
+        val luma = image.planes[0]
+        motionByPts[ptsUs] = motion.isMoving(
+            cropped(luma.buffer, luma.rowStride, luma.pixelStride, crop.left, crop.top),
+            luma.rowStride, width, height
+        )
 
         // Keyframe besar dan berat di-encode, jadi cukup satu per detik.
         if (Build.VERSION.SDK_INT >= 26 && ptsUs - lastKeyRequestUs >= 1_000_000) {
@@ -142,6 +155,13 @@ class LiveFrameEncoder(
         lastInputUs = ptsUs
         latestPtsUs = ptsUs
         drain(c)
+    }
+
+    /** Tampilan buffer yang dimulai dari pojok area potong. */
+    private fun cropped(source: ByteBuffer, rowStride: Int, pixelStride: Int, x: Int, y: Int): ByteBuffer {
+        val view = source.duplicate()
+        view.position(view.position() + y * rowStride + x * pixelStride)
+        return view
     }
 
     private fun createCodec(w: Int, h: Int): MediaCodec {
@@ -251,7 +271,7 @@ class LiveFrameEncoder(
             ready = false
         }
 
-        fun isMoving(luma: java.nio.ByteBuffer, rowStride: Int, width: Int, height: Int): Boolean {
+        fun isMoving(luma: ByteBuffer, rowStride: Int, width: Int, height: Int): Boolean {
             var difference = 0
             val base = luma.position()
             for (y in 0 until 24) {

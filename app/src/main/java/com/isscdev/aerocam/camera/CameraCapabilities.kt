@@ -33,6 +33,10 @@ class CameraCapabilities(
     val videoStabilization: Boolean = false,
     val previewStabilization: Boolean = false
 ) {
+    /** Pilihan resolusi foto untuk satu rasio, dari yang terbesar. */
+    fun photoSizesFor(ratio: PhotoRatio): List<Size> =
+        PhotoRatio.choices(photoSizes, ratio, { it.width }, { it.height })
+
     /** Rasio klip mengikuti foto, supaya sudut pandangnya sama. */
     fun liveSizesFor(wide: Boolean): List<Size> = liveSizes.filter {
         val ratio = it.width.toFloat() / it.height
@@ -68,7 +72,6 @@ class CameraCapabilities(
             val photo = map?.getOutputSizes(ImageFormat.JPEG).orEmpty()
                 .filter { it.width * it.height >= 1_900_000 }
                 .sortedByDescending { it.width.toLong() * it.height }
-                .take(10)
 
             val supported = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             val heights = QUALITIES.filterValues { it in supported }.keys.sorted()

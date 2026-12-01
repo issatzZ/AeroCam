@@ -34,57 +34,76 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- Tombol atas melayang sendiri-sendiri, tanpa bilah penuh. -->
+        <!-- Deretan tombol atas. Tombol yang tidak didukung disembunyikan bersama wadahnya. -->
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
+            android:layout_height="48dp"
+            android:layout_marginLeft="8dp"
+            android:layout_marginRight="8dp"
             android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <HorizontalScrollView
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:overScrollMode="never"
-                android:scrollbars="none">
+                android:layout_height="48dp"
+                android:layout_weight="1">
 
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                <com.isscdev.aerocam.ui.CameraToggle
+                    android:id="@+id/flashButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
 
-                    <Button
-                        android:id="@+id/flashButton"
-                        style="@style/CameraChip"
-                        android:drawableStart="@drawable/ic_flash"
-                        android:drawablePadding="2dp" />
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1">
 
-                    <Button
-                        android:id="@+id/liveButton"
-                        style="@style/CameraChip"
-                        android:drawableStart="@drawable/ic_motion"
-                        android:drawablePadding="4dp" />
+                <com.isscdev.aerocam.ui.CameraToggle
+                    android:id="@+id/liveButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
 
-                    <Button android:id="@+id/stabButton" style="@style/CameraChip" />
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1">
 
-                    <Button android:id="@+id/focusButton" style="@style/CameraChip" />
+                <com.isscdev.aerocam.ui.CameraToggle
+                    android:id="@+id/ratioButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
 
-                    <Button
-                        android:id="@+id/exposureButton"
-                        style="@style/CameraChip"
-                        android:text="@string/exposure" />
-                </LinearLayout>
-            </HorizontalScrollView>
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1">
 
-            <ImageButton
-                android:id="@+id/settingsButton"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@null"
-                android:contentDescription="@string/settings"
-                android:src="@drawable/ic_settings" />
+                <com.isscdev.aerocam.ui.CameraToggle
+                    android:id="@+id/toolsButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1">
+
+                <com.isscdev.aerocam.ui.CameraToggle
+                    android:id="@+id/settingsButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/settings" />
+            </FrameLayout>
         </LinearLayout>
 
         <TextView
@@ -92,7 +111,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="68dp"
+            android:layout_marginTop="72dp"
             android:letterSpacing="0.15"
             android:paddingHorizontal="14dp"
             android:paddingVertical="6dp"
@@ -106,7 +125,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="68dp"
+            android:layout_marginTop="72dp"
             android:background="@drawable/record_badge"
             android:fontFeatureSettings="tnum"
             android:paddingHorizontal="14dp"
@@ -164,6 +183,34 @@
                     android:id="@+id/adjustSlider"
                     style="@style/CameraSlider"
                     android:layout_width="match_parent" />
+
+                <Button
+                    android:id="@+id/adjustDone"
+                    style="@style/CameraChip"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginRight="0dp" />
+            </LinearLayout>
+
+            <!-- Alat kamera: muncul saat tombol alat ditekan. -->
+            <LinearLayout
+                android:id="@+id/toolTray"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginBottom="8dp"
+                android:orientation="horizontal"
+                android:padding="6dp"
+                android:visibility="gone">
+
+                <Button android:id="@+id/timerButton" style="@style/ToolTile" />
+
+                <Button android:id="@+id/gridButton" style="@style/ToolTile" />
+
+                <Button android:id="@+id/exposureButton" style="@style/ToolTile" />
+
+                <Button android:id="@+id/focusButton" style="@style/ToolTile" />
+
+                <Button android:id="@+id/stabButton" style="@style/ToolTile" />
             </LinearLayout>
 
             <LinearLayout
@@ -172,7 +219,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:orientation="horizontal"
-                android:padding="4dp" />
+                android:padding="3dp" />
 
             <SeekBar
                 android:id="@+id/zoomSlider"
@@ -180,7 +227,8 @@
                 android:layout_width="match_parent"
                 android:layout_marginHorizontal="48dp"
                 android:contentDescription="@string/zoom"
-                android:max="1000" />
+                android:max="1000"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/dock"
@@ -199,27 +247,30 @@
                     android:layout_gravity="center_horizontal"
                     android:padding="4dp">
 
-                    <!-- Gelembung yang bergeser ke mode aktif. -->
-                    <View
-                        android:id="@+id/modeBubble"
-                        android:layout_width="96dp"
-                        android:layout_height="40dp" />
-
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/modePhoto"
-                            style="@style/ModeLabel"
-                            android:text="@string/mode_photo" />
-
-                        <TextView
                             android:id="@+id/modeVideo"
                             style="@style/ModeLabel"
                             android:text="@string/mode_video" />
+
+                        <TextView
+                            android:id="@+id/modePhoto"
+                            style="@style/ModeLabel"
+                            android:text="@string/mode_photo" />
                     </LinearLayout>
+
+                    <!-- Garis kecil yang bergeser ke mode aktif. -->
+                    <View
+                        android:id="@+id/modeBubble"
+                        android:layout_width="20dp"
+                        android:layout_height="3dp"
+                        android:layout_gravity="bottom|left"
+                        android:layout_marginLeft="38dp"
+                        android:background="@drawable/mode_bar" />
                 </FrameLayout>
 
                 <FrameLayout
@@ -263,6 +314,11 @@
                 </FrameLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <com.isscdev.aerocam.ui.TogglePopup
+            android:id="@+id/popup"
+            android:layout_width="188dp"
+            android:layout_height="wrap_content" />
     </FrameLayout>
 
     <LinearLayout

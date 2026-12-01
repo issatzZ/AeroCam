@@ -1,5 +1,6 @@
 package com.isscdev.aerocam.settings
 
+import com.isscdev.aerocam.camera.PhotoRatio
 import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
 import com.isscdev.aerocam.camera.Stabilization
@@ -15,32 +16,65 @@ class CameraSnapshot(
     /** Ukuran klip yang benar-benar diberikan kamera, jika Live sedang berjalan. */
     val activeLiveSize: String?,
     /** Mode yang terpasang saat ini; null bila kamera tidak sedang di mode video. */
-    val activeStabilization: StabilizationMode?
+    val activeStabilization: StabilizationMode?,
+    /** Lensa tambahan yang aktif; null berarti kamera utama atau depan. */
+    val lensId: String?,
+    val lensSummary: String,
+    val photoRatio: PhotoRatio,
+    val photoRatios: List<PhotoRatio>
 )
 
 /** Menyusun kategori pengaturan. Opsi yang tidak didukung perangkat tidak dibuat. */
 class SettingsMenu(private val settings: AppSettings) {
 
-    fun build(camera: CameraSnapshot, freeBytes: Long, openGallery: () -> Unit): List<SettingCategory> =
-        listOf(photo(camera), video(camera), live(camera), appearance(), storage(freeBytes, openGallery))
+    fun build(
+        camera: CameraSnapshot,
+        freeBytes: Long,
+        openGallery: () -> Unit,
+        version: String,
+        openReport: () -> Unit
+    ): List<SettingCategory> = listOf(
+        photo(camera), video(camera), live(camera), appearance(),
+        storage(freeBytes, openGallery), about(version, openReport)
+    )
+
+    private fun about(version: String, openReport: () -> Unit) = SettingCategory(
+        "about", "Tentang", "Versi $version", R.drawable.ic_info,
+        listOf(
+            SettingRow.Info("Versi", version),
+            SettingRow.Info("Jaringan", "Tanpa izin internet"),
+            SettingRow.Action("Laporan perangkat", openReport)
+        )
+    )
 
     private fun photo(camera: CameraSnapshot): SettingCategory {
         val rows = mutableListOf<SettingRow>()
         var summary = "Timer"
-        val sizes = camera.caps.photoSizes
+        val ratio = camera.photoRatio
+        if (camera.photoRatios.size > 1) {
+            rows += SettingRow.Choice(
+                "Rasio", camera.photoRatios.map { it.label }, camera.photoRatios.indexOf(ratio), rebind = true
+            ) { settings.photoRatio = camera.photoRatios[it] }
+        }
+        val wide = ratio == PhotoRatio.WIDE
+        val sizes = camera.caps.photoSizesFor(ratio)
         if (sizes.isNotEmpty()) {
             val keys = listOf("") + sizes.map { "${it.width}x${it.height}" }
-            val labels = listOf("Otomatis (tertinggi)") + sizes.map {
-                String.format(
-                    Locale.US, "%d x %d  (%.1f MP)", it.width, it.height, it.width * it.height / 1_000_000f
-                )
+            // Yang ditampilkan adalah ukuran hasil foto, setelah dipotong bila 1:1.
+            val outputs = sizes.map { ratio.outputOf(it.width, it.height) }
+            val auto = if (ratio == PhotoRatio.SQUARE) "Otomatis" else "Otomatis (tertinggi)"
+            val labels = listOf(auto) + outputs.map { (w, h) ->
+                String.format(Locale.US, "%d x %d  (%.1f MP)", w, h, w * h / 1_000_000f)
             }
-            val current = keys.indexOf(settings.photoSize(camera.front)).coerceAtLeast(0)
-            summary = if (current == 0) "Resolusi otomatis" else "${sizes[current - 1].width} x ${sizes[current - 1].height}"
+            val saved = settings.photoSize(camera.front, camera.lensId, wide)
+            val current = keys.indexOf(saved).coerceAtLeast(0)
+            summary = if (current == 0) "${ratio.label}, resolusi otomatis"
+            else "${ratio.label}, ${outputs[current - 1].first} x ${outputs[current - 1].second}"
             rows += SettingRow.Choice("Resolusi", labels, current, rebind = true) {
-                settings.setPhotoSize(camera.front, keys[it])
+                settings.setPhotoSize(camera.front, keys[it], camera.lensId, wide)
             }
         }
+        if (!camera.front) rows += SettingRow.Info("Lensa belakang", camera.lensSummary)
         val timers = listOf(0, 3, 10)
         rows += SettingRow.Choice(
             "Timer", listOf("Mati", "3 detik", "10 detik"),
@@ -135,11 +169,14 @@ class SettingsMenu(private val settings: AppSettings) {
             val keys = listOf("") + sizes.map { "${it.width}x${it.height}" }
             val labels = listOf("Otomatis") + sizes.map {
                 val heavy = if (it.height > 960) "  (lebih berat)" else ""
-                "${it.width} x ${it.height}$heavy"
+                // Pada rasio 1:1 klip dipotong persegi dari ukuran stream ini.
+                val note = if (camera.photoRatio == PhotoRatio.SQUARE) "  (dipotong 1:1)" else ""
+                "${it.width} x ${it.height}$note$heavy"
             }
-            val chosen = keys.indexOf(settings.liveSize(camera.front, camera.widePhoto)).coerceAtLeast(0)
+            val saved = settings.liveSize(camera.front, camera.widePhoto, camera.lensId)
+            val chosen = keys.indexOf(saved).coerceAtLeast(0)
             rows += SettingRow.Choice("Resolusi klip", labels, chosen, rebind = true) {
-                settings.setLiveSize(camera.front, camera.widePhoto, keys[it])
+                settings.setLiveSize(camera.front, camera.widePhoto, keys[it], camera.lensId)
             }
         }
         camera.activeLiveSize?.let { rows += SettingRow.Info("Klip aktif", it) }

@@ -1,21 +1,40 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.4.1: **kamera normal, galeri internal, Live Photo, stabilisasi video, dan tampilan kaca**.
+Versi 0.6.0: **tampilan kamera baru, popup tombol, dan pilihan rasio foto**, di atas fitur
+kamera, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
 
-> Status verifikasi: v0.3.4 sudah terpasang di HP dan lag Live Photo dilaporkan hilang.
-> v0.4.0 sudah di-build dan terpasang di HP; fiturnya belum diuji menyeluruh.
-> v0.4.1 hanya mengubah cara build dan tanda tangan, dan **belum di-build di GitHub**.
+> Status verifikasi: v0.4.1 sudah di-build di GitHub, terpasang di HP, dan dilaporkan aman.
+> v0.5.0 belum ada laporan build maupun uji di HP, dan semua isinya termasuk di versi ini.
+> v0.6.0 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
+> tetapi **belum di-build maupun diuji di HP**. Tampilan barunya belum pernah dilihat di layar.
+> R8 (sejak 0.5.0), rasio 1:1, dan lensa dengan ID terpisah **belum diuji di perangkat asli**.
 
 ## Tampilan dan pengaturan
-- Layar kamera memakai tombol kaca melayang, dok bawah, dan gelembung Foto/Video yang bergeser.
+- Deretan atas: **Flash, Live, Rasio, Alat, Pengaturan**. Warna tombol menunjukkan status:
+  kaca netral (mati), terisi biru (aktif), bergaris biru dengan huruf A (otomatis).
+- Menekan tombol memunculkan **popup kecil** di bawahnya, lalu hilang sendiri.
+- Tombol **Alat** membuka baris Timer, Grid, Cahaya, Fokus, dan Stabil (mode Video).
+  Angka di tombol Alat menandakan timer aktif.
+- Penggeser zoom muncul saat **angka zoom yang sudah aktif diketuk lagi**. Pinch tetap berfungsi.
+- Preview ditempatkan dalam bingkai sesuai rasio, di bawah tombol atas.
+- Pemilih mode berupa Video dan Foto dengan garis kecil yang bergeser.
 - Kaca dibuat dari gradien dan tepi berkilau. **Tidak ada blur langsung** di atas preview agar ringan.
-- Pengaturan berupa lembar kaca berisi Foto, Video, Live Photo, Tampilan, dan Penyimpanan.
+- Pengaturan berupa lembar kaca berisi Foto, Video, Live Photo, Tampilan, Penyimpanan, dan Tentang.
   Latarnya satu cuplikan preview yang diburamkan sekali saat panel dibuka.
-- Tampilan: intensitas kaca, Mode ringan (kaca datar, tanpa blur dan animasi), animasi, grid,
-  getaran. HP yang ditandai Android sebagai ber-RAM rendah memakai Mode ringan sejak awal.
+- Tampilan: intensitas kaca, Mode ringan (kaca datar, tanpa blur dan animasi, termasuk animasi
+  popup), animasi, grid, getaran. HP ber-RAM rendah memakai Mode ringan sejak awal.
 - Opsi yang tidak didukung kamera tidak ditampilkan.
-- Galeri dan viewer hanya mendapat gaya tombol dan panel baru; susunannya tetap.
+- Galeri dan viewer susunannya tetap.
+
+## Rasio foto
+- **4:3** dan **16:9** memakai ukuran dari kamera. 16:9 hanya muncul jika kamera punya ukurannya.
+- **1:1** dipotong CameraX dari sumber 4:3 saat disimpan. Preview, foto, dan klip Live memakai
+  area potong yang sama. Foto dikompres ulang saat dipotong.
+- Agar tidak kehabisan memori, sumber 1:1 dibatasi sekitar 17 MP.
+- Jika kamera menolak 1:1, AeroCam kembali ke 4:3.
+- Pilihan resolusi disimpan terpisah untuk 4:3 dan 16:9; 1:1 memakai pilihan 4:3.
+- Rasio hanya untuk Foto. Video tetap 16:9.
 
 ## Cara build APK
 
@@ -23,7 +42,7 @@ Versi 0.4.1: **kamera normal, galeri internal, Live Photo, stabilisasi video, da
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.4.1"
+       git init && git add . && git commit -m "AeroCam 0.6.0"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -62,7 +81,15 @@ sama, dan nomor versinya tidak turun. Pindah dari APK debug ke APK rilis perlu u
    harus sama di setiap build.
 
 Jangan commit keystore atau membagikannya. Siapa pun yang punya akses tulis ke repository bisa
-mengubah workflow yang memakai secret. R8 sengaja belum diaktifkan.
+mengubah workflow yang memakai secret.
+
+## R8 (ukuran APK)
+- APK rilis memakai R8 untuk membuang kode dan resource yang tidak terpakai. Nama class tidak
+  diacak. R8 tidak otomatis menghilangkan lag.
+- Ukuran APK muncul di ringkasan run GitHub Actions.
+- Artifact **AeroCam-mapping** diperlukan untuk membaca nomor baris di laporan error. Unduh dan
+  simpan untuk setiap versi yang dibagikan, karena artifact GitHub tidak disimpan selamanya.
+- Jika APK rilis bermasalah, ubah `aerocam.r8=false` di `gradle.properties`, lalu build ulang.
 
 ## Yang sudah ditulis di Tahap 1
 - Foto: resolusi sesuai hardware, ketuk untuk fokus, fokus manual (jika didukung),
@@ -127,6 +154,33 @@ mengubah workflow yang memakai secret. R8 sengaja belum diaktifkan.
 - **OIS** hanya ditampilkan sebagai informasi ("Terdeteksi" atau "Tidak dilaporkan").
   AeroCam tidak mengatur dan tidak menirukan OIS.
 
+## Lensa belakang
+- Tombol zoom disusun dari data yang dilaporkan hardware.
+- Ultrawide muncul jika kamera utama mendukung zoom di bawah 1x, atau jika perangkat membuka
+  ultrawide sebagai kamera belakang tersendiri. Telephoto hanya muncul jika dibuka sebagai
+  kamera tersendiri; telephoto yang digabung ke kamera utama diatur sistem lewat zoom.
+- Rasio lensa tersendiri dihitung dari panjang fokal dan ukuran sensor, jadi angkanya perkiraan
+  dan bisa beda dari label pabrikan. Kamera di bawah 4 MP diabaikan (umumnya makro atau depth).
+- Pindah ke lensa tersendiri mengikat ulang kamera, jadi preview berkedip sebentar. Tidak bisa
+  saat merekam, dan pinch tidak berpindah lensa otomatis.
+- Jika kamera menolak suatu lensa, AeroCam kembali ke lensa utama dan menyembunyikan tombolnya
+  sampai aplikasi dibuka ulang.
+- Resolusi foto dan klip Live disimpan terpisah untuk tiap lensa tambahan.
+- Pengaturan > Foto > **Lensa belakang** menampilkan lensa yang bisa dipakai AeroCam. Sebagian
+  HP tidak membuka semua lensanya untuk aplikasi pihak ketiga.
+
+## Tentang dan laporan perangkat
+- Pengaturan > **Tentang** berisi versi aplikasi dan **Laporan perangkat**.
+- Isi laporan: versi AeroCam, merek dan model HP, versi Android, RAM, ringkasan pengaturan,
+  kemampuan tiap kamera, hingga 3 crash dan 5 masalah kamera terakhir, serta (Android 11+)
+  catatan proses berhenti seperti ANR atau memori rendah.
+- AeroCam tidak memasukkan nomor seri, ID perangkat, lokasi, akun, atau daftar file. URI dan
+  path penyimpanan yang dikenali di pesan error disembunyikan. Tetap baca dulu sebelum
+  membagikan.
+- Tidak ada yang dikirim otomatis. **Bagikan** dan **Salin** hanya berjalan saat ditekan.
+- Tidak semua crash atau macet pasti tercatat. Setelah crash yang tercatat, aplikasi
+  memberi tahu satu kali saat dibuka lagi.
+
 ## Perbaikan performa dan bug di 0.4.0
 - Saat merekam, layar tidak lagi diperbarui seluruhnya pada setiap laporan status.
 - Thumbnail kamera hanya membaca media terbaru, bukan seluruh daftar.
@@ -144,7 +198,10 @@ Dampaknya terhadap kelancaran di HP belum diukur.
 ## Belum ada (sengaja tidak diberi tombol)
 | Tahap | Isi |
 |---|---|
-| 5 | HDR (CameraX Extensions), akses lensa fisik terpisah, penyempurnaan akhir tampilan |
+| 0.7.0 | Filter foto, mode Sinematik (bingkai lebar dan warna film, tanpa blur latar tiruan) |
+| 0.8.0 | Portrait, HDR, Malam hanya jika dibuka pabrikan lewat CameraX Extensions; autofokus; garis level |
+| 0.9.0 | Tampilan baru galeri dan viewer, pengaturan intensitas animasi |
+| 1.0.0 | Rilis gratis lewat GitHub Releases, panduan instalasi, uji di beberapa HP berbeda |
 
 Catatan:
 - Galeri tidak meminta izin membaca seluruh media. Di Android 10+, setelah aplikasi
@@ -153,14 +210,36 @@ Catatan:
 - Setiap build debug di GitHub Actions bisa memakai kunci berbeda. Jika update ditolak saat
   dipasang, uninstall versi lama dulu. Foto dan video di DCIM tidak ikut terhapus.
 - Kunci rilis tidak menjamin peringatan Play Protect hilang.
-- Ultrawide hanya muncul jika sistem memberikannya lewat rasio zoom di bawah 1x. Sebagian HP
-  memisahkannya sebagai kamera lain atau menutupnya dari aplikasi pihak ketiga.
+- Ultrawide dan telephoto hanya muncul jika sistem memberikannya ke aplikasi pihak ketiga.
 - FPS adalah target; di kondisi gelap atau kombinasi tertentu hasil aktual bisa berbeda.
 - Kualitas foto bisa berbeda dari kamera bawaan karena pemrosesan khusus pabrikan
   tidak selalu tersedia untuk aplikasi pihak ketiga.
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+Baru di 0.6.0:
+- [ ] Preview tidak gepeng atau terpotong di 4:3, 16:9, 1:1, dan mode Video; kembali dari galeri
+      dan dari background tetap benar.
+- [ ] Garis grid dan lingkaran fokus pas dengan gambar; ketuk fokus di tiap rasio.
+- [ ] Tiap rasio: hasil foto sesuai dengan yang terlihat di preview (kamera belakang dan depan,
+      potret dan mendatar). Cek ukuran file foto 1:1.
+- [ ] Live Photo di tiap rasio: klip persegi untuk 1:1, warna normal, arah benar.
+- [ ] Foto 1:1 beberapa kali beruntun: tidak crash dan tidak terasa macet.
+- [ ] Popup muncul tepat di bawah tombolnya, tidak keluar layar, hilang sendiri.
+- [ ] Baris Alat: Timer, Grid, Cahaya, Fokus, Stabil; tombol Back menutupnya.
+- [ ] Ketuk angka zoom aktif: penggeser muncul dan tertutup.
+- [ ] HP berlayar kecil: tombol atas, zoom, dan dok bawah tidak saling menimpa.
+
+Baru di 0.5.0 (karena R8, ulangi juga fungsi utama):
+- [ ] v0.5.0 terpasang di atas v0.4.1 tanpa uninstall; pengaturan lama tetap ada.
+- [ ] Kamera terbuka; foto, Live Photo bersuara, dan video tersimpan serta bisa diputar.
+- [ ] Semua kategori pengaturan, galeri, viewer, pemutar video, pilih frame, bagikan, export.
+- [ ] Tentang > Laporan perangkat: tampil, Bagikan, Salin, Hapus catatan, Tutup.
+- [ ] Pengaturan > Foto > Lensa belakang sesuai dengan tombol zoom.
+- [ ] HP berlensa tambahan: pindah antar lensa, ambil foto dan video di tiap lensa, ganti
+      kamera depan lalu kembali, coba ganti lensa saat merekam.
+
+Fungsi umum:
 - [ ] Pengaturan > Video: catat isi Stabilisasi, Mode terpasang, dan OIS.
 - [ ] Jika tombol Stabil ada: ganti tiap pilihan; preview kembali normal setiap kali.
 - [ ] Rekam sambil berjalan dengan Otomatis lalu Mati, bandingkan hasil dan sudut pandang.
@@ -204,7 +283,8 @@ Catatan:
 
 ## Struktur
     app/src/main/java/com/isscdev/aerocam/
-      camera/       mesin CameraX, deteksi kemampuan, dan aturan stabilisasi
+      camera/       mesin CameraX, deteksi kemampuan dan lensa, aturan stabilisasi
+      diagnostics/  catatan error dan laporan perangkat
       gallery/      grid, viewer, zoom, pemutar video
       livephoto/    buffer, encoder, penyimpanan, database, pilih frame
       settings/     preferensi, isi menu, dan panel pengaturan
@@ -213,4 +293,5 @@ Catatan:
       ui/           layar kamera, komponen kaca, dan grid
       utils/        format teks
 
-Tes logika (buffer Live, format Motion Photo, kelancaran, blur, dan stabilisasi) ada di `tools/`.
+Tes logika (buffer Live, format Motion Photo, kelancaran, blur, stabilisasi, lensa, teks
+laporan, serta bingkai, rasio, dan potongan klip) ada di `tools/`.

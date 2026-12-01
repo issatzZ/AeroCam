@@ -10,8 +10,8 @@ android {
         applicationId = "com.isscdev.aerocam"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.4.1"
+        versionCode = 11
+        versionName = "0.6.0"
     }
 
     // Kunci rilis hanya dibaca dari environment, tidak pernah disimpan di repository.
@@ -36,9 +36,12 @@ android {
             isDebuggable = false
         }
         release {
-            // R8 belum diuji pada aplikasi ini; diaktifkan nanti bersama pengujiannya.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 membuang kode dan resource yang tidak terpakai. Jika APK rilis bermasalah,
+            // set aerocam.r8=false di gradle.properties untuk mematikannya.
+            val useR8 = providers.gradleProperty("aerocam.r8").orNull != "false"
+            isMinifyEnabled = useR8
+            isShrinkResources = useR8
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }

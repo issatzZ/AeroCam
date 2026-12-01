@@ -8,6 +8,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,9 +18,11 @@ import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -39,6 +44,11 @@ import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
 import com.isscdev.aerocam.camera.CameraEngine
 import com.isscdev.aerocam.camera.CaptureMode
+import com.isscdev.aerocam.camera.Lenses
+import com.isscdev.aerocam.camera.PhotoRatio
+import com.isscdev.aerocam.camera.ZoomStop
+import com.isscdev.aerocam.diagnostics.CrashLog
+import com.isscdev.aerocam.diagnostics.ReportActivity
 import com.isscdev.aerocam.camera.Stabilization
 import com.isscdev.aerocam.camera.StabilizationMode
 import com.isscdev.aerocam.gallery.GalleryActivity
@@ -58,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -76,11 +87,22 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private lateinit var countdownText: TextView
     private lateinit var recordTime: TextView
     private lateinit var statusText: TextView
-    private lateinit var flashButton: Button
+    private lateinit var flashButton: CameraToggle
+    private lateinit var ratioButton: CameraToggle
+    private lateinit var toolsButton: CameraToggle
+    private lateinit var timerButton: Button
+    private lateinit var gridButton: Button
+    private lateinit var toolTray: View
+    private lateinit var adjustDone: Button
+    private lateinit var popup: TogglePopup
+    private var toolsOpen = false
+    private var zoomSliderOpen = false
+    private var zoomHintShown = false
+    private var statusInset = 0
     private lateinit var focusButton: Button
     private lateinit var stabButton: Button
     private lateinit var exposureButton: Button
-    private lateinit var settingsButton: ImageButton
+    private lateinit var settingsButton: CameraToggle
     private lateinit var adjustPanel: LinearLayout
     private lateinit var adjustLabel: TextView
     private lateinit var adjustSlider: SeekBar
@@ -99,13 +121,13 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private var photoPending = false
     private var liveCollecting = false
     private var livePulse: ObjectAnimator? = null
-    private lateinit var liveButton: Button
+    private lateinit var liveButton: CameraToggle
     private lateinit var liveBadge: TextView
     private var thumbnailJob: Job? = null
     private var paused = false
     private var started = false
     private var zoomState: ZoomState? = null
-    private var zoomStops: List<Float> = emptyList()
+    private var zoomStops: List<ZoomStop> = emptyList()
     private var adjusting = Adjust.NONE
     private lateinit var storage: MediaStorage
     private lateinit var controls: View
@@ -121,15 +143,27 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         }
     }
 
+    /** Tombol Back menutup baris alat atau penggeser lebih dulu. */
+    private val trayBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (adjusting != Adjust.NONE) toggleAdjust(adjusting)
+            toolsOpen = false
+            updateUi()
+        }
+    }
+
     private val panelHost = object : SettingsPanel.Host {
         override fun categories(): List<SettingCategory> = SettingsMenu(settings).build(
             CameraSnapshot(
                 engine.capabilities, engine.front, engine.liveAvailable,
                 engine.widePhoto, engine.activeLiveSize,
-                if (engine.mode == CaptureMode.VIDEO) engine.activeStabilization else null
+                if (engine.mode == CaptureMode.VIDEO) engine.activeStabilization else null,
+                engine.lensId, engine.lensSummary, engine.photoRatio, engine.photoRatios
             ),
             storage.freeBytes(),
-            ::openGallery
+            ::openGallery,
+            CrashLog.appVersion(this@MainActivity),
+            ::openReport
         )
 
         override fun look(): GlassLook = this@MainActivity.look
@@ -199,6 +233,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         Thread({ LiveFrameEncoder.warmUp() }, "codec-warmup").start()
         storage = MediaStorage(this)
         engine = CameraEngine(this, previewView, settings, storage, this)
+        // Yang didaftarkan terakhir ditangani lebih dulu: panel pengaturan di atas baris alat.
+        onBackPressedDispatcher.addCallback(this, trayBack)
         onBackPressedDispatcher.addCallback(this, panelBack)
 
         orientation = object : OrientationEventListener(this) {
@@ -219,6 +255,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         setupGestures()
         applyLook()
         if (!Permissions.hasRequired(this)) cameraPermission.launch(Permissions.required())
+        if (CrashLog.consumeUnseen(this)) {
+            Toast.makeText(this, R.string.crash_notice, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onStart() {
@@ -262,6 +301,22 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         recordTime = findViewById(R.id.recordTime)
         statusText = findViewById(R.id.status)
         flashButton = findViewById(R.id.flashButton)
+        ratioButton = findViewById(R.id.ratioButton)
+        toolsButton = findViewById(R.id.toolsButton)
+        timerButton = findViewById(R.id.timerButton)
+        gridButton = findViewById(R.id.gridButton)
+        toolTray = findViewById(R.id.toolTray)
+        adjustDone = findViewById(R.id.adjustDone)
+        popup = findViewById(R.id.popup)
+        flashButton.setIcon(R.drawable.ic_flash)
+        findViewById<CameraToggle>(R.id.liveButton).setIcon(R.drawable.ic_motion)
+        toolsButton.setIcon(R.drawable.ic_tools)
+        findViewById<CameraToggle>(R.id.settingsButton).setIcon(R.drawable.ic_settings)
+        // Bingkai preview dihitung ulang saat ukuran layar berubah.
+        val root = previewView.parent as View
+        root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) root.post { applyFrame() }
+        }
         liveButton = findViewById(R.id.liveButton)
         liveBadge = findViewById(R.id.liveBadge)
         focusButton = findViewById(R.id.focusButton)
@@ -292,6 +347,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             )
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             settingsPanel.setBottomInset(bars.bottom)
+            statusInset = bars.top
+            view.post { applyFrame() }
             insets
         }
         galleryButton.clipToOutline = true
@@ -308,21 +365,69 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             haptic(it)
             cancelCountdown()
             resetAdjustments()
+            closeOverlays()
             engine.flipCamera()
         }
         modePhoto.setOnClickListener { selectMode(CaptureMode.PHOTO) }
         modeVideo.setOnClickListener { selectMode(CaptureMode.VIDEO) }
         flashButton.setOnClickListener {
+            haptic(it)
             engine.cycleFlash()
             updateUi()
+            showFlashPopup()
         }
         liveButton.setOnClickListener {
             if (capturing || countdown != null) return@setOnClickListener
+            haptic(it)
             settings.liveMode = (settings.liveMode + 1) % 3
             resetAdjustments()
             engine.bind()
             updateUi()
             ensureLiveMic()
+            // Jika kamera menolak Live, pesan penolakan sudah ditampilkan.
+            if (engine.liveAvailable) showLivePopup()
+        }
+        ratioButton.setOnClickListener {
+            if (capturing || countdown != null || engine.isRecording) return@setOnClickListener
+            haptic(it)
+            val wanted = PhotoRatio.next(engine.photoRatio, engine.photoRatios)
+            settings.photoRatio = wanted
+            resetAdjustments()
+            engine.bind()
+            updateUi()
+            // Jika kamera menolak rasio itu, engine sudah kembali ke rasio lain.
+            if (engine.photoRatio == wanted) showRatioPopup(wanted)
+        }
+        toolsButton.setOnClickListener {
+            haptic(it)
+            // Menutup panel penyesuaian dulu supaya tidak bertumpuk dengan baris alat.
+            if (adjusting != Adjust.NONE) toggleAdjust(adjusting)
+            toolsOpen = !toolsOpen
+            zoomSliderOpen = false
+            popup.dismiss()
+            updateUi()
+        }
+        timerButton.setOnClickListener {
+            if (countdown != null) return@setOnClickListener
+            haptic(it)
+            val choices = listOf(0, 3, 10)
+            val seconds = choices[(choices.indexOf(settings.timerSeconds) + 1) % choices.size]
+            settings.timerSeconds = seconds
+            updateUi()
+            val title = if (seconds == 0) getString(R.string.timer_off_title)
+            else getString(R.string.timer_on_title, seconds)
+            popup.show(toolsButton, title, getString(R.string.timer_note), seconds != 0, look.animate)
+        }
+        gridButton.setOnClickListener {
+            haptic(it)
+            settings.grid = !settings.grid
+            grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
+            updateUi()
+            popup.show(
+                toolsButton,
+                getString(if (settings.grid) R.string.grid_on_title else R.string.grid_off_title),
+                getString(R.string.grid_note), settings.grid, look.animate
+            )
         }
         stabButton.setOnClickListener {
             if (engine.isRecording) return@setOnClickListener
@@ -337,6 +442,11 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             resetAdjustments()
             engine.bind()
             updateUi()
+            popup.show(
+                toolsButton, getString(R.string.stab_title, stabilizationValue()),
+                getString(R.string.stab_note),
+                engine.activeStabilization != StabilizationMode.OFF, look.animate
+            )
         }
         pauseButton.setOnClickListener {
             if (paused) engine.resumeRecording() else engine.pauseRecording()
@@ -347,6 +457,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         }
         exposureButton.setOnClickListener { toggleAdjust(Adjust.EXPOSURE) }
         focusButton.setOnClickListener { toggleAdjust(Adjust.FOCUS) }
+        adjustDone.setOnClickListener { toggleAdjust(adjusting) }
         adjustSlider.setOnSeekBarChangeListener(onUserSeek { progress ->
             val camera = engine.camera
             if (adjusting == Adjust.EXPOSURE && camera != null) {
@@ -377,6 +488,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
     }
 
+    private fun openReport() {
+        startActivity(Intent(this, ReportActivity::class.java))
+    }
+
     private fun openGallery() {
         startActivity(Intent(this, GalleryActivity::class.java))
     }
@@ -386,6 +501,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         if (capturing || engine.isRecording) return
         cancelCountdown()
         resetAdjustments()
+        closeOverlays()
         updateUi()
         // Satu cuplikan preview diburamkan sekali; tidak ada blur yang berjalan terus.
         val frosted = if (look.frostedBackdrop) {
@@ -401,16 +517,15 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         look = GlassLook(settings.glassIntensity, settings.lightweight, settings.animations)
 
         glass(findViewById(R.id.dock), 38f, GlassDrawable.Kind.PANEL)
-        glass(zoomButtons, 24f, GlassDrawable.Kind.PANEL)
+        glass(zoomButtons, 26f, GlassDrawable.Kind.PANEL)
+        glass(toolTray, 22f, GlassDrawable.Kind.PANEL)
         glass(adjustPanel, 26f, GlassDrawable.Kind.PANEL)
         glass(statusText, 22f, GlassDrawable.Kind.PANEL)
         glass(liveBadge, 18f, GlassDrawable.Kind.PANEL)
-        glass(findViewById(R.id.modeTrack), 24f, GlassDrawable.Kind.CHIP)
-        glass(modeBubble, 20f, GlassDrawable.Kind.CHIP)
-        modeBubble.isSelected = true
 
         listOf(
-            flashButton, liveButton, stabButton, focusButton, exposureButton, settingsButton,
+            flashButton, liveButton, ratioButton, toolsButton, settingsButton,
+            stabButton, focusButton, exposureButton, timerButton, gridButton, adjustDone,
             switchButton, pauseButton, galleryButton, shutter,
             findViewById<View>(R.id.grantButton), findViewById<View>(R.id.openSettingsButton)
         ).forEach {
@@ -434,12 +549,13 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun styleZoomButton(button: View) {
-        glass(button, 20f, GlassDrawable.Kind.BUBBLE)
+        glass(button, 22f, GlassDrawable.Kind.SOLID)
         button.setLiquidPress(look.animate)
     }
 
     private fun moveModeBubble(video: Boolean) {
-        val target = if (video) 96f * resources.displayMetrics.density else 0f
+        // Urutan di layar: Video lalu Foto.
+        val target = if (video) 0f else 96f * resources.displayMetrics.density
         if (target == modeBubbleTarget) return
         val first = modeBubbleTarget < 0f
         modeBubbleTarget = target
@@ -506,11 +622,17 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         if (engine.isRecording || photoPending) return
         cancelCountdown()
         resetAdjustments()
+        closeOverlays()
         engine.switchMode(mode)
         updateUi()
     }
 
     private fun onShutter() {
+        popup.dismiss()
+        if (toolsOpen) {
+            toolsOpen = false
+            updateUi()
+        }
         if (engine.mode == CaptureMode.VIDEO) {
             if (engine.isRecording) engine.stopRecording() else startVideo()
             return
@@ -677,11 +799,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     override fun onCameraReady(caps: CameraCapabilities) {
         finishCaptureIfIdle()
         statusText.visibility = View.GONE
-        val portraitRatio = if (engine.mode == CaptureMode.VIDEO) 16f / 9f else {
-            val parts = settings.photoSize(engine.front).split("x").mapNotNull { it.toFloatOrNull() }
-            if (parts.size == 2 && parts[0] / parts[1] > 1.55f) 16f / 9f else 4f / 3f
-        }
-        grid.contentRatio = portraitRatio
+        applyFrame()
         zoomState = null
         zoomStops = emptyList()
         zoomButtons.removeAllViews()
@@ -690,40 +808,193 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         settingsPanel.refresh()
     }
 
+    private fun onZoomStop(view: View, stop: ZoomStop) {
+        if (stop.lensId == engine.lensId) {
+            val current = zoomState?.zoomRatio
+            if (view.isSelected && current != null && abs(current - stop.zoom) <= 0.05f) {
+                // Mengetuk angka yang sudah aktif membuka atau menutup penggeser zoom.
+                zoomSliderOpen = !zoomSliderOpen
+                popup.dismiss()
+                updateZoomSlider()
+            } else {
+                engine.setZoom(stop.zoom)
+                if (!zoomHintShown) {
+                    zoomHintShown = true
+                    popup.show(
+                        zoomButtons, getString(R.string.zoom_hint), getString(R.string.zoom_hint_note),
+                        false, look.animate, above = true
+                    )
+                }
+            }
+            return
+        }
+        if (engine.isRecording) {
+            toast(getString(R.string.lens_recording))
+            return
+        }
+        // Mengganti lensa mengikat ulang kamera, jadi tunggu foto selesai diproses.
+        if (capturing || countdown != null) return
+        haptic(view)
+        resetAdjustments()
+        engine.selectLens(stop.lensId, stop.zoom)
+        updateUi()
+    }
+
+    override fun onRatioUnavailable() {
+        toast(getString(R.string.ratio_unavailable))
+        applyFrame()
+        updateUi()
+        settingsPanel.refresh()
+    }
+
+    /** Preview, grid, dan kilatan shutter menempati bingkai yang sama sesuai rasio aktif. */
+    private fun applyFrame() {
+        val root = previewView.parent as View
+        val density = resources.displayMetrics.density
+        // Bawah deretan tombol atas: jarak 12 + tinggi 48 + sela 12.
+        val frame = Placement.preview(
+            root.width, root.height, statusInset + (72 * density).toInt(), engine.framePortrait
+        )
+        if (frame.width <= 0) return
+        grid.contentRatio = frame.height / frame.width.toFloat()
+        listOf<View>(previewView, grid, shutterFlash).forEach { view ->
+            val params = view.layoutParams as FrameLayout.LayoutParams
+            if (params.width != frame.width || params.height != frame.height ||
+                params.leftMargin != frame.left || params.topMargin != frame.top
+            ) {
+                params.width = frame.width
+                params.height = frame.height
+                params.leftMargin = frame.left
+                params.topMargin = frame.top
+                view.layoutParams = params
+            }
+        }
+    }
+
+    private fun closeOverlays() {
+        toolsOpen = false
+        zoomSliderOpen = false
+        popup.dismiss()
+    }
+
+    private fun showFlashPopup() {
+        if (engine.mode == CaptureMode.VIDEO) {
+            val on = engine.torchOn
+            val title = getString(if (on) R.string.torch_on else R.string.torch_off)
+            popup.show(flashButton, title, "", on, look.animate)
+            return
+        }
+        val (title, note) = when (engine.flashMode) {
+            ImageCapture.FLASH_MODE_ON -> R.string.flash_on to R.string.tap_again
+            ImageCapture.FLASH_MODE_AUTO -> R.string.flash_auto to R.string.flash_auto_note
+            else -> R.string.flash_off to R.string.tap_again
+        }
+        popup.show(
+            flashButton, getString(title), getString(note),
+            engine.flashMode != ImageCapture.FLASH_MODE_OFF, look.animate
+        )
+    }
+
+    private fun showLivePopup() {
+        val (title, note) = when (settings.liveMode) {
+            1 -> R.string.live_on to
+                if (settings.liveAudio) R.string.live_on_note else R.string.live_on_silent_note
+            2 -> R.string.live_auto to R.string.live_auto_note
+            else -> R.string.live_off to R.string.live_off_note
+        }
+        popup.show(liveButton, getString(title), getString(note), settings.liveMode != 0, look.animate)
+    }
+
+    private fun showRatioPopup(ratio: PhotoRatio) {
+        val note = when (ratio) {
+            PhotoRatio.STANDARD -> R.string.ratio_standard_note
+            PhotoRatio.WIDE -> R.string.ratio_wide_note
+            PhotoRatio.SQUARE -> R.string.ratio_square_note
+        }
+        popup.show(
+            ratioButton, getString(R.string.ratio_title, ratio.label), getString(note), true, look.animate
+        )
+    }
+
+    private fun stabilizationValue(): String {
+        val caps = engine.capabilities
+        val preference = Stabilization.effectivePreference(
+            settings.stabilization, caps.videoStabilization, caps.previewStabilization
+        )
+        return getString(
+            when {
+                preference == Stabilization.PREF_OFF -> R.string.value_off
+                // Pilihan pengguna ada, tetapi kamera menolaknya di sesi ini.
+                engine.activeStabilization == StabilizationMode.OFF -> R.string.value_off
+                preference == Stabilization.PREF_STANDARD -> R.string.value_standard
+                preference == Stabilization.PREF_ENHANCED &&
+                    engine.activeStabilization == StabilizationMode.ENHANCED -> R.string.value_enhanced
+                preference == Stabilization.PREF_ENHANCED -> R.string.value_standard
+                else -> R.string.value_auto
+            }
+        )
+    }
+
+    /** Teks petak alat: nama di baris atas, nilai berwarna di baris bawah. */
+    private fun tile(button: Button, name: Int, value: String, active: Boolean) {
+        val title = getString(name)
+        val text = SpannableString("$title\n$value")
+        text.setSpan(
+            ForegroundColorSpan(getColor(R.color.accent)), title.length + 1, text.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        button.text = text
+        button.isSelected = active
+    }
+
+    override fun onLensUnavailable() {
+        toast(getString(R.string.lens_unavailable))
+        updateUi()
+        settingsPanel.refresh()
+    }
+
     /** Tombol zoom hanya dibuat untuk rasio yang benar-benar dilaporkan hardware. */
     override fun onZoomChanged(state: ZoomState) {
         zoomState = state
-        val stops = buildList {
-            if (state.minZoomRatio < 0.95f) add(state.minZoomRatio)
-            listOf(1f, 2f, 5f).forEach {
-                if (it >= state.minZoomRatio && it <= state.maxZoomRatio) add(it)
-            }
-        }
+        val stops = engine.zoomStops(state)
         if (stops != zoomStops) {
             zoomStops = stops
             zoomButtons.removeAllViews()
             stops.forEach { stop ->
                 val button = layoutInflater.inflate(R.layout.zoom_button, zoomButtons, false) as TextView
-                button.setOnClickListener { engine.setZoom(stop) }
+                button.setOnClickListener { onZoomStop(it, stop) }
+                if (stop.lensId != null) {
+                    val name = if (stop.ratio < 1f) R.string.lens_ultrawide else R.string.lens_tele
+                    button.contentDescription = getString(name, Format.zoom(stop.ratio))
+                }
                 styleZoomButton(button)
                 zoomButtons.addView(button)
             }
         }
-        val active = zoomStops.indexOfLast { state.zoomRatio >= it - 0.05f }.coerceAtLeast(0)
+        val active = Lenses.activeIndex(zoomStops, engine.lensId, state.zoomRatio)
+        // Angka di layar selalu relatif terhadap lensa utama.
+        val shown = state.zoomRatio * engine.lensRatio
         zoomStops.forEachIndexed { i, stop ->
             val button = zoomButtons.getChildAt(i) as? TextView ?: return@forEachIndexed
-            val current = i == active && abs(state.zoomRatio - stop) > 0.05f
-            val label = Format.zoom(if (current) state.zoomRatio else stop)
+            val current = i == active && abs(shown - stop.ratio) > 0.05f
+            val label = Format.zoom(if (current) shown else stop.ratio)
             if (button.text.toString() != label) button.text = label
             button.isSelected = i == active
         }
+        updateZoomSlider()
         val zoomable = state.maxZoomRatio > state.minZoomRatio
-        zoomSlider.visibility = if (zoomable) View.VISIBLE else View.GONE
         // Posisi slider tidak ditimpa selagi digeser pengguna.
         if (zoomable && !zoomSlider.isPressed) {
             val t = ln(state.zoomRatio / state.minZoomRatio) / ln(state.maxZoomRatio / state.minZoomRatio)
             zoomSlider.progress = (t * zoomSlider.max).roundToInt()
         }
+    }
+
+    private fun updateZoomSlider() {
+        val state = zoomState
+        val show = zoomSliderOpen && !toolsOpen && adjusting == Adjust.NONE &&
+            state != null && state.maxZoomRatio > state.minZoomRatio
+        zoomSlider.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     override fun onCameraError(message: String) {
@@ -752,6 +1023,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 engine.setManualFocus(null)
             }
             adjusting = target
+            toolsOpen = false
+            popup.dismiss()
             if (target == Adjust.EXPOSURE) {
                 val state = camera.cameraInfo.exposureState
                 val range = state.exposureCompensationRange
@@ -785,55 +1058,99 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         val recording = engine.isRecording
         val caps = engine.capabilities
 
-        flashButton.visibility = if (caps.hasFlash) View.VISIBLE else View.GONE
-        // Label pendek di layar; pembaca layar tetap mendapat nama lengkapnya.
-        val (shortLabel, fullLabel) = when {
-            video && engine.torchOn -> R.string.state_on to R.string.torch_on
-            video -> R.string.state_off to R.string.torch_off
-            engine.flashMode == ImageCapture.FLASH_MODE_ON -> R.string.state_on to R.string.flash_on
-            engine.flashMode == ImageCapture.FLASH_MODE_AUTO -> R.string.state_auto to R.string.flash_auto
-            else -> R.string.state_off to R.string.flash_off
+        showTopButton(flashButton, caps.hasFlash)
+        val flashLevel = when {
+            video -> if (engine.torchOn) CameraToggle.Level.ON else CameraToggle.Level.OFF
+            engine.flashMode == ImageCapture.FLASH_MODE_ON -> CameraToggle.Level.ON
+            engine.flashMode == ImageCapture.FLASH_MODE_AUTO -> CameraToggle.Level.AUTO
+            else -> CameraToggle.Level.OFF
         }
-        flashButton.text = getString(shortLabel)
-        flashButton.contentDescription = getString(fullLabel)
-        flashButton.isSelected = shortLabel != R.string.state_off
-        val stabChoices = Stabilization.choices(caps.videoStabilization, caps.previewStabilization)
-        stabButton.visibility = if (video && stabChoices.isNotEmpty()) View.VISIBLE else View.GONE
-        val stabPreference = Stabilization.effectivePreference(
-            settings.stabilization, caps.videoStabilization, caps.previewStabilization
+        flashButton.show(
+            flashLevel,
+            mark = if (flashLevel == CameraToggle.Level.AUTO) "A" else "",
+            slashed = flashLevel == CameraToggle.Level.OFF
         )
-        stabButton.text = getString(
+        flashButton.contentDescription = getString(
             when {
-                stabPreference == Stabilization.PREF_OFF -> R.string.stab_off
-                // Pilihan pengguna ada, tetapi kamera menolaknya di sesi ini.
-                engine.activeStabilization == StabilizationMode.OFF -> R.string.stab_off
-                stabPreference == Stabilization.PREF_STANDARD -> R.string.stab_standard
-                stabPreference == Stabilization.PREF_ENHANCED &&
-                    engine.activeStabilization == StabilizationMode.ENHANCED -> R.string.stab_enhanced
-                stabPreference == Stabilization.PREF_ENHANCED -> R.string.stab_standard
-                else -> R.string.stab_auto
+                video && engine.torchOn -> R.string.torch_on
+                video -> R.string.torch_off
+                flashLevel == CameraToggle.Level.ON -> R.string.flash_on
+                flashLevel == CameraToggle.Level.AUTO -> R.string.flash_auto
+                else -> R.string.flash_off
             }
         )
-        stabButton.isSelected = engine.activeStabilization != StabilizationMode.OFF
-        stabButton.isEnabled = !recording
-        liveButton.visibility = if (!video && engine.liveAvailable) View.VISIBLE else View.GONE
-        liveButton.text = getString(
+
+        showTopButton(liveButton, !video && engine.liveAvailable)
+        when (settings.liveMode) {
+            1 -> liveButton.show(CameraToggle.Level.ON)
+            2 -> liveButton.show(CameraToggle.Level.AUTO, mark = "A")
+            else -> liveButton.show(CameraToggle.Level.OFF)
+        }
+        liveButton.contentDescription = getString(
             when (settings.liveMode) {
                 1 -> R.string.live_on
                 2 -> R.string.live_auto
                 else -> R.string.live_off
             }
         )
-        liveButton.isSelected = settings.liveMode != 0
-        val exposure = engine.camera?.cameraInfo?.exposureState?.isExposureCompensationSupported == true
-        exposureButton.visibility = if (exposure) View.VISIBLE else View.GONE
-        focusButton.visibility = if (caps.minFocusDistance > 0f) View.VISIBLE else View.GONE
-        focusButton.text = getString(if (manualFocus != null) R.string.focus_manual else R.string.focus_auto)
-        focusButton.isSelected = manualFocus != null
-        exposureButton.isSelected = adjusting == Adjust.EXPOSURE
-        adjustPanel.visibility = if (adjusting == Adjust.NONE) View.GONE else View.VISIBLE
 
-        settingsButton.visibility = if (recording) View.INVISIBLE else View.VISIBLE
+        showTopButton(ratioButton, !video && engine.photoRatios.size > 1)
+        ratioButton.show(CameraToggle.Level.OFF, label = engine.photoRatio.label)
+        ratioButton.contentDescription = getString(R.string.ratio_button, engine.photoRatio.label)
+
+        // Angka timer tetap terlihat walau baris alat ditutup.
+        val timer = settings.timerSeconds
+        toolsButton.show(
+            if (toolsOpen) CameraToggle.Level.ON else CameraToggle.Level.OFF,
+            mark = if (!video && timer > 0) timer.toString() else ""
+        )
+        toolsButton.contentDescription = getString(R.string.tools)
+
+        timerButton.visibility = if (video) View.GONE else View.VISIBLE
+        tile(
+            timerButton, R.string.tool_timer,
+            if (timer == 0) getString(R.string.value_off) else getString(R.string.value_seconds, timer),
+            timer != 0
+        )
+        tile(
+            gridButton, R.string.tool_grid,
+            getString(if (settings.grid) R.string.value_on else R.string.value_off), settings.grid
+        )
+        val exposureState = engine.camera?.cameraInfo?.exposureState
+        val exposure = exposureState?.isExposureCompensationSupported == true
+        exposureButton.visibility = if (exposure) View.VISIBLE else View.GONE
+        if (exposureState != null && exposure) {
+            val ev = exposureState.exposureCompensationIndex * exposureState.exposureCompensationStep.toFloat()
+            tile(
+                exposureButton, R.string.tool_exposure, String.format(Locale.US, "%+.1f", ev),
+                exposureState.exposureCompensationIndex != 0
+            )
+        }
+        focusButton.visibility = if (caps.minFocusDistance > 0f) View.VISIBLE else View.GONE
+        tile(
+            focusButton, R.string.tool_focus,
+            getString(if (manualFocus != null) R.string.value_manual else R.string.value_auto),
+            manualFocus != null
+        )
+        val stabChoices = Stabilization.choices(caps.videoStabilization, caps.previewStabilization)
+        stabButton.visibility = if (video && stabChoices.isNotEmpty()) View.VISIBLE else View.GONE
+        tile(
+            stabButton, R.string.tool_stab, stabilizationValue(),
+            engine.activeStabilization != StabilizationMode.OFF
+        )
+        stabButton.isEnabled = !recording
+
+        toolTray.visibility = if (toolsOpen) View.VISIBLE else View.GONE
+        adjustPanel.visibility = if (adjusting == Adjust.NONE) View.GONE else View.VISIBLE
+        adjustDone.text = getString(
+            if (adjusting == Adjust.FOCUS) R.string.adjust_autofocus else R.string.adjust_done
+        )
+        zoomButtons.visibility =
+            if (toolsOpen || adjusting != Adjust.NONE) View.GONE else View.VISIBLE
+        updateZoomSlider()
+        trayBack.isEnabled = toolsOpen || adjusting != Adjust.NONE
+
+        showTopButton(settingsButton, !recording, keepSpace = true)
         switchButton.visibility = if (recording) View.GONE else View.VISIBLE
         pauseButton.visibility = if (recording) View.VISIBLE else View.GONE
         pauseButton.text = getString(if (paused) R.string.resume else R.string.pause)
@@ -858,6 +1175,16 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 else -> R.string.take_photo
             }
         )
+    }
+
+    /** Menyembunyikan wadah tombol agar tombol lain tersebar rata. */
+    private fun showTopButton(button: View, visible: Boolean, keepSpace: Boolean = false) {
+        val slot = button.parent as ViewGroup
+        slot.visibility = when {
+            visible -> View.VISIBLE
+            keepSpace -> View.INVISIBLE
+            else -> View.GONE
+        }
     }
 
     /** Selalu membaca MediaStore agar thumbnail tetap benar setelah file dihapus. */
