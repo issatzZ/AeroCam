@@ -3,10 +3,8 @@
     <color name="black">#FF050607</color>
     <color name="white">#FFF4F6F8</color>
     <color name="silver">#FFC3CAD3</color>
-    <color name="accent">#FF8FC4F5</color>
+    <color name="accent">#FF82CAFF</color>
     <color name="on_accent">#FF07121C</color>
-    <color name="surface_solid">#F0141B24</color>
-    <color name="outline_quiet">#66DCE8F5</color>
     <color name="glass">#9915191E</color>
     <color name="record">#CCD93A3A</color>
 </resources>

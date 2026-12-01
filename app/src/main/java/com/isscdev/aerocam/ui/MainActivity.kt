@@ -99,6 +99,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private var zoomSliderOpen = false
     private var zoomHintShown = false
     private var statusInset = 0
+    private var navigationInset = 0
+    /** Tepi atas popup, diukur dari atas layar; mengikuti posisi deretan tombol atas. */
+    private var popupTop = 0
     private lateinit var focusButton: Button
     private lateinit var stabButton: Button
     private lateinit var exposureButton: Button
@@ -317,6 +320,12 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) root.post { applyFrame() }
         }
+        findViewById<View>(R.id.modeTrack).addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
+            if (r - l != oldR - oldL) view.post {
+                modeBubbleTarget = -1f
+                moveModeBubble(engine.mode == CaptureMode.VIDEO)
+            }
+        }
         liveButton = findViewById(R.id.liveButton)
         liveBadge = findViewById(R.id.liveBadge)
         focusButton = findViewById(R.id.focusButton)
@@ -348,6 +357,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             settingsPanel.setBottomInset(bars.bottom)
             statusInset = bars.top
+            navigationInset = bars.bottom
             view.post { applyFrame() }
             insets
         }
@@ -416,17 +426,16 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             updateUi()
             val title = if (seconds == 0) getString(R.string.timer_off_title)
             else getString(R.string.timer_on_title, seconds)
-            popup.show(toolsButton, title, getString(R.string.timer_note), seconds != 0, look.animate)
+            showPopup(title, seconds != 0)
         }
         gridButton.setOnClickListener {
             haptic(it)
             settings.grid = !settings.grid
             grid.visibility = if (settings.grid) View.VISIBLE else View.GONE
             updateUi()
-            popup.show(
-                toolsButton,
+            showPopup(
                 getString(if (settings.grid) R.string.grid_on_title else R.string.grid_off_title),
-                getString(R.string.grid_note), settings.grid, look.animate
+                settings.grid
             )
         }
         stabButton.setOnClickListener {
@@ -442,10 +451,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             resetAdjustments()
             engine.bind()
             updateUi()
-            popup.show(
-                toolsButton, getString(R.string.stab_title, stabilizationValue()),
-                getString(R.string.stab_note),
-                engine.activeStabilization != StabilizationMode.OFF, look.animate
+            showPopup(
+                getString(R.string.stab_title, stabilizationValue()),
+                engine.activeStabilization != StabilizationMode.OFF
             )
         }
         pauseButton.setOnClickListener {
@@ -516,25 +524,32 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private fun applyLook() {
         look = GlassLook(settings.glassIntensity, settings.lightweight, settings.animations)
 
-        glass(findViewById(R.id.dock), 38f, GlassDrawable.Kind.PANEL)
-        glass(zoomButtons, 26f, GlassDrawable.Kind.PANEL)
-        glass(toolTray, 22f, GlassDrawable.Kind.PANEL)
+        glass(findViewById(R.id.modeTrack), 28f, GlassDrawable.Kind.CHIP)
+        glass(modeBubble, 24f, GlassDrawable.Kind.PILL)
+        glass(toolTray, 30f, GlassDrawable.Kind.PANEL)
         glass(adjustPanel, 26f, GlassDrawable.Kind.PANEL)
         glass(statusText, 22f, GlassDrawable.Kind.PANEL)
         glass(liveBadge, 18f, GlassDrawable.Kind.PANEL)
 
         listOf(
-            flashButton, liveButton, ratioButton, toolsButton, settingsButton,
-            stabButton, focusButton, exposureButton, timerButton, gridButton, adjustDone,
-            switchButton, pauseButton, galleryButton, shutter,
+            toolsButton, adjustDone, switchButton, pauseButton, galleryButton, shutter,
             findViewById<View>(R.id.grantButton), findViewById<View>(R.id.openSettingsButton)
         ).forEach {
-            glass(it, 40f, GlassDrawable.Kind.CHIP)
+            glass(it, 41f, GlassDrawable.Kind.CHIP)
+            it.setLiquidPress(look.animate)
+        }
+        // Petak alat hanya diberi kaca saat aktif atau ditekan.
+        listOf(timerButton, gridButton, exposureButton, focusButton, stabButton).forEach {
+            glass(it, 24f, GlassDrawable.Kind.BUBBLE)
+            it.setLiquidPress(look.animate)
+        }
+        // Ikon di deretan atas sengaja tanpa latar.
+        listOf(flashButton, liveButton, ratioButton, settingsButton).forEach {
             it.setLiquidPress(look.animate)
         }
         // Thumbnail menutupi latar, jadi kilau tepinya digambar lagi di atasnya.
         galleryButton.foreground =
-            GlassDrawable(resources.displayMetrics.density, 40f, look, GlassDrawable.Kind.RIM)
+            GlassDrawable(resources.displayMetrics.density, 41f, look, GlassDrawable.Kind.RIM)
         for (i in 0 until zoomButtons.childCount) styleZoomButton(zoomButtons.getChildAt(i))
 
         if (!look.animate) {
@@ -549,13 +564,22 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun styleZoomButton(button: View) {
-        glass(button, 22f, GlassDrawable.Kind.SOLID)
+        glass(button, 22f, GlassDrawable.Kind.LENS)
         button.setLiquidPress(look.animate)
     }
 
     private fun moveModeBubble(video: Boolean) {
+        val track = findViewById<View>(R.id.modeTrack)
+        val cell = (track.width - track.paddingLeft - track.paddingRight) / 2
+        // Sebelum layout selesai lebarnya belum diketahui; listener layout memanggil lagi.
+        if (cell <= 0) return
+        val params = modeBubble.layoutParams
+        if (params.width != cell) {
+            params.width = cell
+            modeBubble.layoutParams = params
+        }
         // Urutan di layar: Video lalu Foto.
-        val target = if (video) 0f else 96f * resources.displayMetrics.density
+        val target = if (video) 0f else cell.toFloat()
         if (target == modeBubbleTarget) return
         val first = modeBubbleTarget < 0f
         modeBubbleTarget = target
@@ -564,7 +588,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             modeBubble.translationX = target
         } else {
             modeBubble.animate().translationX(target)
-                .setInterpolator(OvershootInterpolator(1.4f)).setDuration(320).start()
+                .setInterpolator(OvershootInterpolator(1.3f)).setDuration(300).start()
+            // Gelembung melar sebentar selagi bergeser, seperti cairan.
+            ObjectAnimator.ofFloat(modeBubble, View.SCALE_X, 1f, 1.18f, 1f).setDuration(300).start()
         }
     }
 
@@ -820,10 +846,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 engine.setZoom(stop.zoom)
                 if (!zoomHintShown) {
                     zoomHintShown = true
-                    popup.show(
-                        zoomButtons, getString(R.string.zoom_hint), getString(R.string.zoom_hint_note),
-                        false, look.animate, above = true
-                    )
+                    showPopup(getString(R.string.zoom_hint), false, aboveZoomTop())
                 }
             }
             return
@@ -851,10 +874,11 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private fun applyFrame() {
         val root = previewView.parent as View
         val density = resources.displayMetrics.density
-        // Bawah deretan tombol atas: jarak 12 + tinggi 48 + sela 12.
-        val frame = Placement.preview(
-            root.width, root.height, statusInset + (72 * density).toInt(), engine.framePortrait
-        )
+        fun dp(value: Int) = (value * density).toInt()
+        val minTop = statusInset + dp(64)
+        // Preview berakhir sedikit di belakang shutter: jarak bawah 12 + baris mode 56 + shutter 88 - 32.
+        val anchorBottom = root.height - navigationInset - dp(124)
+        val frame = Placement.preview(root.width, root.height, minTop, anchorBottom, engine.framePortrait)
         if (frame.width <= 0) return
         grid.contentRatio = frame.height / frame.width.toFloat()
         listOf<View>(previewView, grid, shutterFlash).forEach { view ->
@@ -869,6 +893,25 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 view.layoutParams = params
             }
         }
+
+        // Ikon atas menempel di atas area 4:3 agar tidak melompat saat rasio diganti.
+        val standard = Placement.preview(root.width, root.height, minTop, anchorBottom, 4f / 3f)
+        val barTop = maxOf(statusInset + dp(8), standard.top - dp(56))
+        findViewById<View>(R.id.topBar).translationY = (barTop - statusInset - dp(8)).toFloat()
+        popupTop = barTop + dp(54)
+        // Badge diletakkan di bawah popup supaya keduanya tidak bertumpuk.
+        val badgeTop = (popupTop - statusInset + dp(48)).toFloat()
+        liveBadge.translationY = badgeTop
+        recordTime.translationY = badgeTop
+
+        // Di layar lebar (tablet) kontrol bawah tidak direntangkan.
+        val dock = findViewById<View>(R.id.dock)
+        val params = dock.layoutParams
+        val wanted = if (root.width > dp(440)) dp(440) else ViewGroup.LayoutParams.MATCH_PARENT
+        if (params.width != wanted) {
+            params.width = wanted
+            dock.layoutParams = params
+        }
     }
 
     private fun closeOverlays() {
@@ -877,43 +920,47 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         popup.dismiss()
     }
 
+    private fun showPopup(message: String, active: Boolean, top: Int = popupTop) {
+        popup.show(message, active, look, top)
+    }
+
+    /** Posisi popup tepat di atas deretan angka zoom. */
+    private fun aboveZoomTop(): Int {
+        val zoomAt = IntArray(2)
+        val hostAt = IntArray(2)
+        zoomButtons.getLocationInWindow(zoomAt)
+        controls.getLocationInWindow(hostAt)
+        return zoomAt[1] - hostAt[1] - (44 * resources.displayMetrics.density).toInt()
+    }
+
     private fun showFlashPopup() {
         if (engine.mode == CaptureMode.VIDEO) {
             val on = engine.torchOn
-            val title = getString(if (on) R.string.torch_on else R.string.torch_off)
-            popup.show(flashButton, title, "", on, look.animate)
+            showPopup(getString(if (on) R.string.torch_on else R.string.torch_off), on)
             return
         }
-        val (title, note) = when (engine.flashMode) {
-            ImageCapture.FLASH_MODE_ON -> R.string.flash_on to R.string.tap_again
-            ImageCapture.FLASH_MODE_AUTO -> R.string.flash_auto to R.string.flash_auto_note
-            else -> R.string.flash_off to R.string.tap_again
+        val title = when (engine.flashMode) {
+            ImageCapture.FLASH_MODE_ON -> R.string.flash_on
+            ImageCapture.FLASH_MODE_AUTO -> R.string.flash_auto
+            else -> R.string.flash_off
         }
-        popup.show(
-            flashButton, getString(title), getString(note),
-            engine.flashMode != ImageCapture.FLASH_MODE_OFF, look.animate
-        )
+        showPopup(getString(title), engine.flashMode != ImageCapture.FLASH_MODE_OFF)
     }
 
     private fun showLivePopup() {
-        val (title, note) = when (settings.liveMode) {
-            1 -> R.string.live_on to
-                if (settings.liveAudio) R.string.live_on_note else R.string.live_on_silent_note
-            2 -> R.string.live_auto to R.string.live_auto_note
-            else -> R.string.live_off to R.string.live_off_note
-        }
-        popup.show(liveButton, getString(title), getString(note), settings.liveMode != 0, look.animate)
+        val on = settings.liveMode != 0
+        val title = getString(
+            when (settings.liveMode) {
+                1 -> R.string.live_on
+                2 -> R.string.live_auto
+                else -> R.string.live_off
+            }
+        )
+        showPopup(if (on) "\u2022  $title" else title, on)
     }
 
     private fun showRatioPopup(ratio: PhotoRatio) {
-        val note = when (ratio) {
-            PhotoRatio.STANDARD -> R.string.ratio_standard_note
-            PhotoRatio.WIDE -> R.string.ratio_wide_note
-            PhotoRatio.SQUARE -> R.string.ratio_square_note
-        }
-        popup.show(
-            ratioButton, getString(R.string.ratio_title, ratio.label), getString(note), true, look.animate
-        )
+        showPopup(getString(R.string.ratio_title, ratio.label), true)
     }
 
     private fun stabilizationValue(): String {
@@ -977,7 +1024,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         zoomStops.forEachIndexed { i, stop ->
             val button = zoomButtons.getChildAt(i) as? TextView ?: return@forEachIndexed
             val current = i == active && abs(shown - stop.ratio) > 0.05f
-            val label = Format.zoom(if (current) shown else stop.ratio)
+            val number = Format.zoom(if (current) shown else stop.ratio).removeSuffix("x")
+            val label = if (i == active) "$number\u00D7" else number
             if (button.text.toString() != label) button.text = label
             button.isSelected = i == active
         }

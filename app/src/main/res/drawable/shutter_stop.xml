@@ -1,6 +1,6 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="80dp" android:height="80dp"><shape android:shape="oval"><solid android:color="@android:color/transparent" /></shape></item>
-    <item android:bottom="26dp" android:left="26dp" android:right="26dp" android:top="26dp">
+    <item android:width="82dp" android:height="82dp"><shape android:shape="oval"><solid android:color="@android:color/transparent" /></shape></item>
+    <item android:bottom="27dp" android:left="27dp" android:right="27dp" android:top="27dp">
         <shape android:shape="rectangle">
             <gradient android:angle="270" android:startColor="#FFF2625F" android:endColor="#FFBE2A31" />
             <corners android:radius="7dp" />

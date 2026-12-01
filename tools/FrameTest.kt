@@ -71,24 +71,19 @@ fun main() {
     PlaneCopier.copy(view, rowStride, 1, mirrored, 6, 1, 6, 4, false, true)
     check("cermin pada area potong", mirrored.get(0) == (2 * rowStride + 9).toByte())
 
-    // Bingkai preview
-    check("4:3", Placement.preview(390, 844, 119, 4f / 3f) == Frame(0, 119, 390, 520))
-    check("persegi di tengah area 4:3", Placement.preview(390, 844, 119, 1f) == Frame(0, 184, 390, 390))
-    check("16:9 naik agar tidak diperkecil", Placement.preview(390, 844, 160, 16f / 9f) == Frame(0, 151, 390, 693))
-    val short = Placement.preview(720, 1280, 168, 16f / 9f)
+    // Bingkai preview: layar 393x895 dp, tinggi bar status 36, anchor di belakang shutter.
+    val tall = Placement.preview(393, 895, 100, 747, 4f / 3f)
+    check("4:3 berakhir di belakang shutter", tall == Frame(0, 223, 393, 524))
+    check("persegi di tengah area 4:3", Placement.preview(393, 895, 100, 747, 1f) == Frame(0, 288, 393, 393))
+    check("16:9 tidak melewati batas atas", Placement.preview(393, 895, 100, 747, 16f / 9f) == Frame(0, 100, 393, 699))
+    check("layar pendek memakai batas atas", Placement.preview(360, 640, 84, 516, 4f / 3f) == Frame(0, 84, 360, 480))
+    val short = Placement.preview(720, 1280, 168, 1032, 16f / 9f)
     check("16:9 pas di layar 16:9", short == Frame(0, 0, 720, 1280))
-    val squat = Placement.preview(800, 1000, 120, 16f / 9f)
+    val squat = Placement.preview(800, 1000, 120, 850, 16f / 9f)
     check("layar pendek tidak keluar batas",
         squat.height <= 1000 && squat.width <= 800 && squat.left >= 0 && squat.top == 0)
-    val tablet = Placement.preview(1200, 1400, 100, 4f / 3f)
+    val tablet = Placement.preview(1200, 1400, 100, 1250, 4f / 3f)
     check("4:3 di layar lebar muat", tablet.top + tablet.height <= 1400 && tablet.left > 0)
-    check("ukuran nol aman", Placement.preview(0, 0, 0, 1f) == Frame(0, 0, 0, 0))
-
-    // Popup
-    check("popup tengah", Placement.popup(195, 188, 390, 8, 22) == (101 to 94))
-    check("popup tidak keluar kiri", Placement.popup(40, 188, 390, 8, 22) == (8 to 32))
-    check("popup tidak keluar kanan", Placement.popup(351, 188, 390, 8, 22) == (194 to 157))
-    check("ujung popup dibatasi", Placement.popup(0, 188, 390, 8, 22).second == 22)
-    check("layar sempit aman", Placement.popup(50, 188, 100, 8, 22).first == 8)
+    check("ukuran nol aman", Placement.preview(0, 0, 0, 0, 1f) == Frame(0, 0, 0, 0))
     println("$count tes bingkai, rasio, dan potongan lulus")
 }

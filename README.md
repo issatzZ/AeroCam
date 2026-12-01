@@ -1,24 +1,27 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.6.0: **tampilan kamera baru, popup tombol, dan pilihan rasio foto**, di atas fitur
-kamera, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
+Versi 0.6.2: **ikon aplikasi baru**, tampilan liquid glass dan popup kapsul, rasio foto, galeri internal,
+Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
 
 > Status verifikasi: v0.4.1 sudah di-build di GitHub, terpasang di HP, dan dilaporkan aman.
-> v0.5.0 belum ada laporan build maupun uji di HP, dan semua isinya termasuk di versi ini.
-> v0.6.0 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
-> tetapi **belum di-build maupun diuji di HP**. Tampilan barunya belum pernah dilihat di layar.
-> R8 (sejak 0.5.0), rasio 1:1, dan lensa dengan ID terpisah **belum diuji di perangkat asli**.
+> v0.6.0 berhasil di-build sebagai APK rilis di GitHub; tampilannya dinilai masih terlalu klasik.
+> Fungsi di v0.5.0 dan v0.6.0 belum ada laporan uji lengkap.
+> v0.6.1 dan v0.6.2 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
+> tetapi **belum ada laporan build maupun uji di HP**. Tampilan dan ikon baru baru dilihat lewat simulasi.
+> R8, rasio 1:1, dan lensa dengan ID terpisah **belum dipastikan di perangkat asli**.
 
 ## Tampilan dan pengaturan
-- Deretan atas: **Flash, Live, Rasio, Alat, Pengaturan**. Warna tombol menunjukkan status:
-  kaca netral (mati), terisi biru (aktif), bergaris biru dengan huruf A (otomatis).
-- Menekan tombol memunculkan **popup kecil** di bawahnya, lalu hilang sendiri.
-- Tombol **Alat** membuka baris Timer, Grid, Cahaya, Fokus, dan Stabil (mode Video).
-  Angka di tombol Alat menandakan timer aktif.
-- Penggeser zoom muncul saat **angka zoom yang sudah aktif diketuk lagi**. Pinch tetap berfungsi.
-- Preview ditempatkan dalam bingkai sesuai rasio, di bawah tombol atas.
-- Pemilih mode berupa Video dan Foto dengan garis kecil yang bergeser.
+- Deretan atas berupa ikon tanpa latar: **Flash, Live, Rasio, Pengaturan**. Putih = mati,
+  biru dengan pendar tipis = aktif, lencana A = otomatis. Bingkai ikon rasio mengikuti bentuknya.
+- Setiap perubahan memunculkan **kapsul kaca** di tengah yang hilang sendiri sekitar sedetik.
+  Tepi dan tulisannya biru jika statusnya aktif.
+- Angka zoom melayang di atas gambar; yang aktif berlingkar gelap bening. Penggeser muncul saat
+  **angka yang sudah aktif diketuk lagi**. Pinch tetap berfungsi.
+- Shutter bercincin kaca, dengan tombol **Alat** (empat titik) di kanannya: Timer, Grid, Cahaya,
+  Fokus, dan Stabil (mode Video). Lencana angka menandakan timer aktif.
+- Baris bawah: galeri, kapsul mode (gelembung kaca bergeser dan sedikit melar), ganti kamera.
+- Preview berakhir sedikit di belakang shutter. Gambar tinggi naik ke belakang ikon atas.
 - Kaca dibuat dari gradien dan tepi berkilau. **Tidak ada blur langsung** di atas preview agar ringan.
 - Pengaturan berupa lembar kaca berisi Foto, Video, Live Photo, Tampilan, Penyimpanan, dan Tentang.
   Latarnya satu cuplikan preview yang diburamkan sekali saat panel dibuka.
@@ -42,7 +45,7 @@ kamera, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan lapor
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.6.0"
+       git init && git add . && git commit -m "AeroCam 0.6.2"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -217,6 +220,16 @@ Catatan:
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+Baru di 0.6.2:
+- [ ] Ikon baru tampil di layar utama dan daftar aplikasi; ikon bertema (Android 13+) jika diaktifkan.
+
+Baru di 0.6.1:
+- [ ] Kapsul popup muncul di bawah ikon atas dan hilang sendiri; tidak menimpa badge Live atau waktu rekam.
+- [ ] Gelembung mode pas di bawah tulisan Video dan Foto, juga setelah kembali dari galeri.
+- [ ] Ikon atas dan angka zoom tetap terbaca di gambar terang.
+- [ ] Merekam video: tombol Jeda muat di lingkarannya.
+- [ ] Mode ringan: kaca datar tetap terbaca.
+
 Baru di 0.6.0:
 - [ ] Preview tidak gepeng atau terpotong di 4:3, 16:9, 1:1, dan mode Video; kembali dari galeri
       dan dari background tetap benar.
@@ -225,7 +238,6 @@ Baru di 0.6.0:
       potret dan mendatar). Cek ukuran file foto 1:1.
 - [ ] Live Photo di tiap rasio: klip persegi untuk 1:1, warna normal, arah benar.
 - [ ] Foto 1:1 beberapa kali beruntun: tidak crash dan tidak terasa macet.
-- [ ] Popup muncul tepat di bawah tombolnya, tidak keluar layar, hilang sendiri.
 - [ ] Baris Alat: Timer, Grid, Cahaya, Fokus, Stabil; tombol Back menutupnya.
 - [ ] Ketuk angka zoom aktif: penggeser muncul dan tertutup.
 - [ ] HP berlayar kecil: tombol atas, zoom, dan dok bawah tidak saling menimpa.

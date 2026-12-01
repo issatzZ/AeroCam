@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Versi satu warna untuk ikon bertema. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M77.78,46.27A25,25 0 1,1 61.73,30.22"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M67.08,36.32a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M40.00,54.00a14,14 0 1,0 28,0a14,14 0 1,0 -28,0z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M47.50,54.00a6.5,6.5 0 1,0 13.0,0a6.5,6.5 0 1,0 -13.0,0z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

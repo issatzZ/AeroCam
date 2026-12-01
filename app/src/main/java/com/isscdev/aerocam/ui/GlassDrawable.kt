@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
 
 /**
  * Efek kaca cair yang digambar dengan beberapa gradien, tanpa blur per-frame:
- * isi bening, kilau di bagian atas, dan tepi yang menangkap cahaya dari sudut.
+ * isi bening, bagian bawah sedikit memutih, dan tepi atas-bawah yang menangkap cahaya.
  */
 class GlassDrawable(
     private val density: Float,
@@ -23,19 +23,33 @@ class GlassDrawable(
 ) : Drawable() {
 
     enum class Kind {
+        /** Wadah besar: baris alat, lembar pengaturan. */
         PANEL,
-        /** Tombol: berwarna biru saat terpilih. */
+        /** Tombol dan kapsul bening; berwarna aksen saat terpilih. */
         CHIP,
         /** Gelembung pilihan: tidak terlihat sama sekali bila tidak dipilih atau ditekan. */
         BUBBLE,
+        /** Gelembung netral yang bergeser di kapsul mode. */
+        PILL,
+        /** Kapsul popup: lebih pekat agar teks terbaca di atas gambar terang. */
+        POPUP,
         /** Hanya kilau tepi, untuk digambar di atas gambar. */
         RIM,
-        /** Pilihan zoom: warna aksen penuh bila terpilih. */
-        SOLID
+        /** Pilihan zoom: lingkaran gelap bening bila terpilih. */
+        LENS
     }
 
+    /** Tepi berwarna aksen, dipakai popup untuk status aktif. */
+    var lit = false
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuild()
+            invalidateSelf()
+        }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val milk = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val solid = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -68,54 +82,55 @@ class GlassDrawable(
     private fun rebuild() {
         area.set(bounds)
         if (area.isEmpty) return
-        area.inset(density * 0.6f, density * 0.6f)
+        area.inset(density * 0.7f, density * 0.7f)
         inner.set(area)
         inner.inset(density * 2f, density * 2f)
 
-        val tinted = selected && kind != Kind.PANEL
-        val top = when {
-            tinted -> argb(look.alpha(0x73), 0x9CCBF7)
-            kind == Kind.PANEL -> argb(look.alpha(0x80), 0x2A323C)
-            else -> argb(look.alpha(0x66), 0x39434F)
+        val tinted = selected && (kind == Kind.CHIP || kind == Kind.BUBBLE)
+        val base = when (kind) {
+            Kind.POPUP -> intArrayOf(argb(look.alpha(0xB8), 0x12161C), argb(look.alpha(0xA8), 0x1D232B))
+            Kind.PANEL -> intArrayOf(argb(look.alpha(0x8C), 0x14181E), argb(look.alpha(0x80), 0x222932))
+            Kind.PILL -> intArrayOf(argb(0x1F, 0xFFFFFF), argb(0x33, 0xFFFFFF))
+            else -> intArrayOf(argb(look.alpha(0x66), 0x101318), argb(look.alpha(0x52), 0x2B323B))
         }
-        val bottom = when {
-            tinted -> argb(look.alpha(0x4D), 0x5E93C9)
-            kind == Kind.PANEL -> argb(look.alpha(0x99), 0x0C1015)
-            else -> argb(look.alpha(0x73), 0x141A21)
+        if (tinted) {
+            base[0] = argb(look.alpha(0x38), ACCENT_RGB)
+            base[1] = argb(look.alpha(0x59), ACCENT_RGB)
         }
-        fill.shader = gradient(area.left, area.top, area.left, area.bottom, intArrayOf(top, bottom), null)
+        fill.shader = vertical(base, null)
 
-        sheen.shader = gradient(
-            area.left, area.top, area.left, area.bottom,
-            intArrayOf(argb(if (pressed) 0x59 else 0x30, 0xFFFFFF), argb(0x0A, 0xFFFFFF), argb(0, 0xFFFFFF)),
-            floatArrayOf(0f, 0.38f, 0.62f)
-        )
-        rim.strokeWidth = density * 1.1f
-        rim.shader = gradient(
-            area.left, area.top, area.right, area.bottom,
+        milk.shader = vertical(
             intArrayOf(
-                argb(0xB8, 0xFFFFFF), argb(0x24, 0xDCE8F5), argb(0x14, 0xDCE8F5), argb(0x80, 0xBFE0FF)
+                argb(if (pressed) 0x40 else 0x14, 0xFFFFFF), argb(0x03, 0xFFFFFF),
+                argb(if (pressed) 0x33 else 0x24, 0xFFFFFF)
             ),
-            floatArrayOf(0f, 0.3f, 0.68f, 1f)
+            floatArrayOf(0f, 0.45f, 1f)
         )
-        glow.strokeWidth = density * 2.4f
-        glow.shader = gradient(
-            area.left, area.top, area.left, area.bottom,
-            intArrayOf(argb(0x26, 0xFFFFFF), argb(0, 0xFFFFFF), argb(0x1F, 0xCDE6FF)),
-            floatArrayOf(0f, 0.5f, 1f)
+        val edge = if (lit) ACCENT_RGB else 0xFFFFFF
+        rim.strokeWidth = density * 1.2f
+        rim.shader = vertical(
+            intArrayOf(
+                argb(if (lit) 0xFF else 0xB8, edge), argb(if (lit) 0x99 else 0x2E, edge),
+                argb(if (lit) 0x80 else 0x1A, edge), argb(if (lit) 0xE6 else 0x8C, edge)
+            ),
+            floatArrayOf(0f, 0.26f, 0.72f, 1f)
+        )
+        glow.strokeWidth = density * 2.6f
+        glow.shader = vertical(
+            intArrayOf(argb(0x24, 0xFFFFFF), argb(0, 0xFFFFFF), argb(0, 0xFFFFFF), argb(0x1F, 0xDCEEFF)),
+            floatArrayOf(0f, 0.36f, 0.66f, 1f)
         )
         applyAlpha()
     }
 
-    private fun gradient(
-        x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray?
-    ): Shader = LinearGradient(x0, y0, x1, y1, colors, stops, Shader.TileMode.CLAMP)
+    private fun vertical(colors: IntArray, stops: FloatArray?): Shader =
+        LinearGradient(area.left, area.top, area.left, area.bottom, colors, stops, Shader.TileMode.CLAMP)
 
     private fun argb(alpha: Int, rgb: Int) = (alpha shl 24) or rgb
 
     private fun applyAlpha() {
         fill.alpha = opacityValue
-        sheen.alpha = opacityValue
+        milk.alpha = opacityValue
         rim.alpha = opacityValue
         glow.alpha = opacityValue
     }
@@ -123,10 +138,11 @@ class GlassDrawable(
     override fun draw(canvas: Canvas) {
         if (area.isEmpty || (kind == Kind.BUBBLE && !selected && !pressed)) return
         val r = radius(area)
-        if (kind == Kind.SOLID) {
+        if (kind == Kind.LENS) {
             if (selected || pressed) {
-                solid.color = if (selected) ACCENT else PRESSED
+                solid.color = if (selected) LENS_FILL else PRESSED
                 canvas.drawRoundRect(area, r, r, solid)
+                if (selected) canvas.drawRoundRect(area, r, r, rim)
             }
             return
         }
@@ -135,13 +151,11 @@ class GlassDrawable(
             return
         }
         canvas.drawRoundRect(area, r, r, fill)
-        if (look.flat) {
-            canvas.drawRoundRect(area, r, r, rim)
-            return
+        if (!look.flat) {
+            canvas.drawRoundRect(area, r, r, milk)
+            val ri = (r - density * 2f).coerceAtLeast(0f)
+            canvas.drawRoundRect(inner, ri, ri, glow)
         }
-        canvas.drawRoundRect(area, r, r, sheen)
-        val ri = (r - density * 2f).coerceAtLeast(0f)
-        canvas.drawRoundRect(inner, ri, ri, glow)
         canvas.drawRoundRect(area, r, r, rim)
     }
 
@@ -167,7 +181,8 @@ class GlassDrawable(
 
     private companion object {
         /** Sama dengan @color/accent. */
-        const val ACCENT = 0xFF8FC4F5.toInt()
+        const val ACCENT_RGB = 0x82CAFF
+        const val LENS_FILL = 0x990C0F13.toInt()
         const val PRESSED = 0x33FFFFFF
     }
 }
