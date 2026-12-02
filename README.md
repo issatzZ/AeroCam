@@ -1,14 +1,15 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.6.3: **tampilan kamera disusun ulang dengan ciri khas AeroCam**, ikon baru, popup kecil,
+Versi 0.6.4: **tampilan kamera disusun ulang dengan ciri khas AeroCam**, ikon baru, popup kecil,
 rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
 
 > Status verifikasi: v0.4.1 sudah di-build di GitHub, terpasang di HP, dan dilaporkan aman.
 > v0.6.0 berhasil di-build; v0.6.1 dan v0.6.2 sudah dilihat di HP lewat screenshot (tampilan
 > dinilai masih terlalu klasik, terlalu ke bawah, dan popup terlalu besar). Fungsi 0.5.0-0.6.x
 > belum ada laporan uji lengkap.
-> v0.6.3 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
+> v0.6.3 terpasang di HP tetapi layar preview hitam (sudut bulat menutupi gambar); diperbaiki di 0.6.4.
+> v0.6.4 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
 > tetapi **belum ada laporan build maupun uji di HP**. Tampilan barunya baru dilihat lewat simulasi.
 
 ## Tampilan dan pengaturan
@@ -50,7 +51,7 @@ rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan l
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.6.3"
+       git init && git add . && git commit -m "AeroCam 0.6.4"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -225,6 +226,10 @@ Catatan:
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+Baru di 0.6.4:
+- [ ] Preview tampil (tidak hitam) di 4:3, 16:9, 1:1, Video; hanya empat sudutnya yang bulat.
+- [ ] Angka zoom muncul setelah kamera siap.
+
 Baru di 0.6.3:
 - [ ] Ikon aplikasi baru tampil di layar utama dan daftar aplikasi.
 - [ ] Bar atas, preview, dan kontrol bawah tidak saling menimpa di layar tinggi maupun kecil.

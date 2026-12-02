@@ -10,8 +10,8 @@ android {
         applicationId = "com.isscdev.aerocam"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.6.3"
+        versionCode = 15
+        versionName = "0.6.4"
     }
 
     // Kunci rilis hanya dibaca dari environment, tidak pernah disimpan di repository.
