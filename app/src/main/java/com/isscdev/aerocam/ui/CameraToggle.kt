@@ -3,9 +3,7 @@ package com.isscdev.aerocam.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
@@ -14,9 +12,8 @@ import android.widget.Button
 import com.isscdev.aerocam.R
 
 /**
- * Tombol ikon di layar kamera. Warna ikon menunjukkan status: putih (mati), warna aksen
- * dengan pendar tipis (aktif), atau lencana huruf di pojok (otomatis). Latar kaca bersifat
- * pilihan dan dipasang dari luar.
+ * Tombol ikon di bar atas layar kamera. Putih berarti mati, ikon beraksen di atas lingkaran
+ * lembut berarti aktif, dan lencana kecil di pojok berarti otomatis (atau angka timer).
  */
 class CameraToggle(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
@@ -27,7 +24,7 @@ class CameraToggle(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val onAccent = context.getColor(R.color.on_accent)
     private val white = context.getColor(R.color.white)
 
-    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (accent and 0x00FFFFFF) or 0x2E000000 }
     private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -67,34 +64,21 @@ class CameraToggle(context: Context, attrs: AttributeSet?) : View(context, attrs
 
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
-    override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
-        super.onSizeChanged(w, h, oldWidth, oldHeight)
-        if (w > 0 && h > 0) {
-            halo.shader = RadialGradient(
-                w / 2f, h / 2f, minOf(w, h) / 2f,
-                intArrayOf((accent and 0x00FFFFFF) or 0x4D000000, accent and 0x00FFFFFF),
-                null, Shader.TileMode.CLAMP
-            )
-        }
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        if (level == Level.ON) canvas.drawCircle(cx, cy, minOf(cx, cy), halo)
+        if (level == Level.ON) canvas.drawCircle(cx, cy, minOf(cx, cy, density * 18f), halo)
         val content = if (level == Level.ON) accent else white
 
-        // Bayangan satu piksel supaya ikon tetap terlihat di atas gambar terang.
-        drawContent(canvas, cx, cy + density, SHADOW)
         drawContent(canvas, cx, cy, content)
 
         if (mark.isNotEmpty()) {
-            val bx = cx + density * 11f
-            val by = cy + density * 9f
-            canvas.drawCircle(bx, by, density * 7f, badge)
+            val bx = cx + density * 10f
+            val by = cy + density * 8f
+            canvas.drawCircle(bx, by, density * 6f, badge)
             text.color = onAccent
-            text.textSize = density * (if (mark.length > 1) 8f else 9.5f)
+            text.textSize = density * (if (mark.length > 1) 7f else 8.5f)
             canvas.drawText(mark, bx, by - (text.ascent() + text.descent()) / 2, text)
         }
     }
@@ -103,25 +87,24 @@ class CameraToggle(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (label.isNotEmpty()) {
             // Bentuk bingkai mengikuti rasio yang dipilih.
             val halfWidth = density * when (label) {
-                "1:1" -> 13f
-                "16:9" -> 12.5f
-                else -> 13f
+                "16:9" -> 11f
+                else -> 11.5f
             }
             val halfHeight = density * when (label) {
-                "1:1" -> 13f
-                "16:9" -> 17f
-                else -> 15.5f
+                "1:1" -> 11.5f
+                "16:9" -> 14.5f
+                else -> 13f
             }
             line.color = color
-            line.strokeWidth = density * 1.6f
+            line.strokeWidth = density * 1.5f
             frame.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight)
-            canvas.drawRoundRect(frame, density * 6f, density * 6f, line)
+            canvas.drawRoundRect(frame, density * 5f, density * 5f, line)
             text.color = color
-            text.textSize = density * (if (label.length > 3) 8.5f else 10f)
+            text.textSize = density * (if (label.length > 3) 7.5f else 9f)
             canvas.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2, text)
         } else {
             icon?.let {
-                val half = (density * 13f).toInt()
+                val half = (density * 11.5f).toInt()
                 it.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
                 it.setTint(color)
                 it.draw(canvas)
@@ -129,13 +112,9 @@ class CameraToggle(context: Context, attrs: AttributeSet?) : View(context, attrs
         }
         if (slashed) {
             line.color = color
-            line.strokeWidth = density * 2f
-            val d = density * 11f
+            line.strokeWidth = density * 1.8f
+            val d = density * 9.5f
             canvas.drawLine(cx - d, cy - d, cx + d, cy + d, line)
         }
-    }
-
-    private companion object {
-        const val SHADOW = 0x66000000
     }
 }

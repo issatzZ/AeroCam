@@ -18,8 +18,10 @@ import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
@@ -100,8 +102,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private var zoomHintShown = false
     private var statusInset = 0
     private var navigationInset = 0
-    /** Tepi atas popup, diukur dari atas layar; mengikuti posisi deretan tombol atas. */
-    private var popupTop = 0
+    /** Batas bawah bar atas dan tepi atas area 4:3, diukur dari atas layar. */
+    private var barBottom = 0
+    private var frameTop = 0
     private lateinit var focusButton: Button
     private lateinit var stabButton: Button
     private lateinit var exposureButton: Button
@@ -373,6 +376,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             // Mengganti kamera saat foto diproses akan membatalkan foto itu.
             if (photoPending) return@setOnClickListener
             haptic(it)
+            spin(it, 380)
             cancelCountdown()
             resetAdjustments()
             closeOverlays()
@@ -524,15 +528,17 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private fun applyLook() {
         look = GlassLook(settings.glassIntensity, settings.lightweight, settings.animations)
 
-        glass(findViewById(R.id.modeTrack), 28f, GlassDrawable.Kind.CHIP)
-        glass(modeBubble, 24f, GlassDrawable.Kind.PILL)
-        glass(toolTray, 30f, GlassDrawable.Kind.PANEL)
+        glass(findViewById(R.id.topBar), 24f, GlassDrawable.Kind.CHIP)
+        glass(zoomButtons, 20f, GlassDrawable.Kind.CHIP)
+        glass(findViewById(R.id.modeTrack), 20f, GlassDrawable.Kind.CHIP)
+        glass(modeBubble, 17f, GlassDrawable.Kind.PILL)
+        glass(toolTray, 26f, GlassDrawable.Kind.PANEL)
         glass(adjustPanel, 26f, GlassDrawable.Kind.PANEL)
         glass(statusText, 22f, GlassDrawable.Kind.PANEL)
-        glass(liveBadge, 18f, GlassDrawable.Kind.PANEL)
+        glass(liveBadge, 16f, GlassDrawable.Kind.PANEL)
 
         listOf(
-            toolsButton, adjustDone, switchButton, pauseButton, galleryButton, shutter,
+            adjustDone, switchButton, pauseButton, galleryButton,
             findViewById<View>(R.id.grantButton), findViewById<View>(R.id.openSettingsButton)
         ).forEach {
             glass(it, 41f, GlassDrawable.Kind.CHIP)
@@ -540,11 +546,11 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         }
         // Petak alat hanya diberi kaca saat aktif atau ditekan.
         listOf(timerButton, gridButton, exposureButton, focusButton, stabButton).forEach {
-            glass(it, 24f, GlassDrawable.Kind.BUBBLE)
+            glass(it, 22f, GlassDrawable.Kind.BUBBLE)
             it.setLiquidPress(look.animate)
         }
-        // Ikon di deretan atas sengaja tanpa latar.
-        listOf(flashButton, liveButton, ratioButton, settingsButton).forEach {
+        // Ikon di dalam bar atas dan shutter tidak diberi latar sendiri.
+        listOf(flashButton, liveButton, ratioButton, toolsButton, settingsButton, shutter).forEach {
             it.setLiquidPress(look.animate)
         }
         // Thumbnail menutupi latar, jadi kilau tepinya digambar lagi di atasnya.
@@ -564,7 +570,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun styleZoomButton(button: View) {
-        glass(button, 22f, GlassDrawable.Kind.LENS)
+        glass(button, 18f, GlassDrawable.Kind.LENS)
         button.setLiquidPress(look.animate)
     }
 
@@ -588,9 +594,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             modeBubble.translationX = target
         } else {
             modeBubble.animate().translationX(target)
-                .setInterpolator(OvershootInterpolator(1.3f)).setDuration(300).start()
+                .setInterpolator(OvershootInterpolator(1.2f)).setDuration(260).start()
             // Gelembung melar sebentar selagi bergeser, seperti cairan.
-            ObjectAnimator.ofFloat(modeBubble, View.SCALE_X, 1f, 1.18f, 1f).setDuration(300).start()
+            ObjectAnimator.ofFloat(modeBubble, View.SCALE_X, 1f, 1.14f, 1f).setDuration(260).start()
         }
     }
 
@@ -606,6 +612,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupGestures() {
         var multiTouch = false
+        var downX = 0f
+        var downY = 0f
+        val tapSlop = ViewConfiguration.get(this).scaledTouchSlop * 2
+        val swipeDistance = 64 * resources.displayMetrics.density
         val pinch = ScaleGestureDetector(
             this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -619,11 +629,45 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         previewView.setOnTouchListener { _, event ->
             pinch.onTouchEvent(event)
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> multiTouch = false
+                MotionEvent.ACTION_DOWN -> {
+                    multiTouch = false
+                    downX = event.x
+                    downY = event.y
+                }
                 MotionEvent.ACTION_POINTER_DOWN -> multiTouch = true
-                MotionEvent.ACTION_UP -> if (!multiTouch) focusAt(event.x, event.y)
+                MotionEvent.ACTION_UP -> if (!multiTouch) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    val quick = event.eventTime - event.downTime < SWIPE_MS
+                    if (quick && abs(dx) > swipeDistance && abs(dx) > abs(dy) * 2) {
+                        // Urutan di layar: Video lalu Foto, jadi geser ke kiri menuju Foto.
+                        val mode = if (dx < 0) CaptureMode.PHOTO else CaptureMode.VIDEO
+                        if (mode != engine.mode) selectMode(mode)
+                    } else if (abs(dx) <= tapSlop && abs(dy) <= tapSlop) {
+                        onPreviewTap(event.x, event.y)
+                    }
+                }
             }
             true
+        }
+    }
+
+    private fun onPreviewTap(x: Float, y: Float) {
+        if (!toolsOpen) {
+            focusAt(x, y)
+            return
+        }
+        toolsOpen = false
+        popup.dismiss()
+        updateUi()
+    }
+
+    private fun spin(view: View, millis: Long) {
+        if (!look.animate) return
+        ObjectAnimator.ofFloat(view, View.ROTATION, 0f, 360f).apply {
+            duration = millis
+            interpolator = DecelerateInterpolator()
+            start()
         }
     }
 
@@ -696,6 +740,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         capturing = true
         photoPending = true
         shutter.isEnabled = false
+        // Cincin shutter berputar sekali, seperti hembusan angin.
+        spin(shutter, 520)
         shutterFlash.alpha = 0.8f
         shutterFlash.animate().alpha(0f).setDuration(220).start()
         engine.takePhoto()
@@ -870,18 +916,32 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         settingsPanel.refresh()
     }
 
-    /** Preview, grid, dan kilatan shutter menempati bingkai yang sama sesuai rasio aktif. */
+    /** Preview, grid, sudut, dan kilatan shutter menempati bingkai yang sama sesuai rasio aktif. */
     private fun applyFrame() {
         val root = previewView.parent as View
+        if (root.width <= 0 || root.height <= 0) return
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-        val minTop = statusInset + dp(64)
-        // Preview berakhir sedikit di belakang shutter: jarak bawah 12 + baris mode 56 + shutter 88 - 32.
-        val anchorBottom = root.height - navigationInset - dp(124)
-        val frame = Placement.preview(root.width, root.height, minTop, anchorBottom, engine.framePortrait)
-        if (frame.width <= 0) return
+        barBottom = statusInset + dp(10 + 48)
+
+        val dock = findViewById<View>(R.id.dock)
+        val margin = dp(Placement.bottomMargin((root.height / density).toInt()))
+        // Di layar lebar (tablet) kontrol bawah tidak direntangkan.
+        val width = if (root.width > dp(440)) dp(440) else ViewGroup.LayoutParams.MATCH_PARENT
+        val dockParams = dock.layoutParams as ViewGroup.MarginLayoutParams
+        if (dockParams.width != width || dockParams.bottomMargin != margin) {
+            dockParams.width = width
+            dockParams.bottomMargin = margin
+            dock.layoutParams = dockParams
+        }
+
+        // Tepi atas pemilih mode: tinggi shutter 84 + jarak 12 + pemilih 40.
+        val modeTop = root.height - navigationInset - margin - dp(136)
+        val top = barBottom + dp(8)
+        val bottom = modeTop - dp(8)
+        val frame = Placement.preview(root.width, root.height, top, bottom, engine.framePortrait)
         grid.contentRatio = frame.height / frame.width.toFloat()
-        listOf<View>(previewView, grid, shutterFlash).forEach { view ->
+        listOf<View>(previewView, grid, shutterFlash, findViewById(R.id.corners)).forEach { view ->
             val params = view.layoutParams as FrameLayout.LayoutParams
             if (params.width != frame.width || params.height != frame.height ||
                 params.leftMargin != frame.left || params.topMargin != frame.top
@@ -894,24 +954,27 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             }
         }
 
-        // Ikon atas menempel di atas area 4:3 agar tidak melompat saat rasio diganti.
-        val standard = Placement.preview(root.width, root.height, minTop, anchorBottom, 4f / 3f)
-        val barTop = maxOf(statusInset + dp(8), standard.top - dp(56))
-        findViewById<View>(R.id.topBar).translationY = (barTop - statusInset - dp(8)).toFloat()
-        popupTop = barTop + dp(54)
-        // Badge diletakkan di bawah popup supaya keduanya tidak bertumpuk.
-        val badgeTop = (popupTop - statusInset + dp(48)).toFloat()
+        // Posisi lain mengikuti area 4:3 agar tidak melompat saat rasio diganti.
+        val standard = Placement.preview(root.width, root.height, top, bottom, 4f / 3f)
+        frameTop = standard.top
+        // Kapsul zoom ditaruh di dalam tepi bawah gambar. Posisi asalnya 8 di atas pemilih mode.
+        val zoomShift = minOf(0, standard.top + standard.height - dp(10) - bottom).toFloat()
+        zoomButtons.translationY = zoomShift
+        zoomSlider.translationY = zoomShift
+        toolTray.translationY = (barBottom + dp(10) - statusInset).toFloat()
+        val badgeTop = (maxOf(frameTop, top) + dp(14) - statusInset).toFloat()
         liveBadge.translationY = badgeTop
         recordTime.translationY = badgeTop
+    }
 
-        // Di layar lebar (tablet) kontrol bawah tidak direntangkan.
-        val dock = findViewById<View>(R.id.dock)
-        val params = dock.layoutParams
-        val wanted = if (root.width > dp(440)) dp(440) else ViewGroup.LayoutParams.MATCH_PARENT
-        if (params.width != wanted) {
-            params.width = wanted
-            dock.layoutParams = params
-        }
+    /** Popup diberi jarak dari bar atas, dan turun jika baris alat atau waktu rekam tampil. */
+    private fun currentPopupTop(): Int {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        // Tinggi baris alat 68, ditambah sela di atas dan di bawahnya.
+        if (toolsOpen) return barBottom + dp(10 + 68 + 16)
+        val base = maxOf(frameTop, barBottom + dp(8)) + dp(18)
+        return if (engine.isRecording) base + dp(40) else base
     }
 
     private fun closeOverlays() {
@@ -920,7 +983,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         popup.dismiss()
     }
 
-    private fun showPopup(message: String, active: Boolean, top: Int = popupTop) {
+    private fun showPopup(message: String, active: Boolean, top: Int = currentPopupTop()) {
         popup.show(message, active, look, top)
     }
 
@@ -930,7 +993,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         val hostAt = IntArray(2)
         zoomButtons.getLocationInWindow(zoomAt)
         controls.getLocationInWindow(hostAt)
-        return zoomAt[1] - hostAt[1] - (44 * resources.displayMetrics.density).toInt()
+        return zoomAt[1] - hostAt[1] - (42 * resources.displayMetrics.density).toInt()
     }
 
     private fun showFlashPopup() {
@@ -956,7 +1019,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 else -> R.string.live_off
             }
         )
-        showPopup(if (on) "\u2022  $title" else title, on)
+        showPopup(title, on)
     }
 
     private fun showRatioPopup(ratio: PhotoRatio) {
@@ -1029,6 +1092,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             if (button.text.toString() != label) button.text = label
             button.isSelected = i == active
         }
+        updateZoomButtons()
         updateZoomSlider()
         val zoomable = state.maxZoomRatio > state.minZoomRatio
         // Posisi slider tidak ditimpa selagi digeser pengguna.
@@ -1036,6 +1100,12 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             val t = ln(state.zoomRatio / state.minZoomRatio) / ln(state.maxZoomRatio / state.minZoomRatio)
             zoomSlider.progress = (t * zoomSlider.max).roundToInt()
         }
+    }
+
+    /** Kapsul disembunyikan saat kosong agar tidak tersisa latar kecil. */
+    private fun updateZoomButtons() {
+        zoomButtons.visibility =
+            if (adjusting != Adjust.NONE || zoomStops.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun updateZoomSlider() {
@@ -1193,8 +1263,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         adjustDone.text = getString(
             if (adjusting == Adjust.FOCUS) R.string.adjust_autofocus else R.string.adjust_done
         )
-        zoomButtons.visibility =
-            if (toolsOpen || adjusting != Adjust.NONE) View.GONE else View.VISIBLE
+        updateZoomButtons()
         updateZoomSlider()
         trayBack.isEnabled = toolsOpen || adjusting != Adjust.NONE
 
@@ -1263,4 +1332,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        /** Geseran yang lebih lama dari ini tidak dianggap mengganti mode. */
+        const val SWIPE_MS = 500L
+    }
 }

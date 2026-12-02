@@ -29,24 +29,15 @@ class GlassDrawable(
         CHIP,
         /** Gelembung pilihan: tidak terlihat sama sekali bila tidak dipilih atau ditekan. */
         BUBBLE,
-        /** Gelembung netral yang bergeser di kapsul mode. */
+        /** Gelembung beraksen yang bergeser di pemilih mode. */
         PILL,
         /** Kapsul popup: lebih pekat agar teks terbaca di atas gambar terang. */
         POPUP,
         /** Hanya kilau tepi, untuk digambar di atas gambar. */
         RIM,
-        /** Pilihan zoom: lingkaran gelap bening bila terpilih. */
+        /** Pilihan zoom: lingkaran beraksen bila terpilih. */
         LENS
     }
-
-    /** Tepi berwarna aksen, dipakai popup untuk status aktif. */
-    var lit = false
-        set(value) {
-            if (field == value) return
-            field = value
-            rebuild()
-            invalidateSelf()
-        }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val milk = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -88,10 +79,11 @@ class GlassDrawable(
 
         val tinted = selected && (kind == Kind.CHIP || kind == Kind.BUBBLE)
         val base = when (kind) {
-            Kind.POPUP -> intArrayOf(argb(look.alpha(0xB8), 0x12161C), argb(look.alpha(0xA8), 0x1D232B))
-            Kind.PANEL -> intArrayOf(argb(look.alpha(0x8C), 0x14181E), argb(look.alpha(0x80), 0x222932))
-            Kind.PILL -> intArrayOf(argb(0x1F, 0xFFFFFF), argb(0x33, 0xFFFFFF))
-            else -> intArrayOf(argb(look.alpha(0x66), 0x101318), argb(look.alpha(0x52), 0x2B323B))
+            Kind.POPUP -> intArrayOf(argb(look.alpha(0xAD), 0x161B22), argb(look.alpha(0xA3), 0x222932))
+            Kind.PANEL -> intArrayOf(argb(look.alpha(0x94), 0x171C23), argb(look.alpha(0x8A), 0x252D37))
+            // Gelembung mode dan zoom terpilih: warna aksen khas AeroCam.
+            Kind.PILL -> intArrayOf(0xFFA6DBFF.toInt(), 0xFF74C0FA.toInt())
+            else -> intArrayOf(argb(look.alpha(0x59), 0x1A1F26), argb(look.alpha(0x52), 0x343C47))
         }
         if (tinted) {
             base[0] = argb(look.alpha(0x38), ACCENT_RGB)
@@ -101,19 +93,17 @@ class GlassDrawable(
 
         milk.shader = vertical(
             intArrayOf(
-                argb(if (pressed) 0x40 else 0x14, 0xFFFFFF), argb(0x03, 0xFFFFFF),
-                argb(if (pressed) 0x33 else 0x24, 0xFFFFFF)
+                argb(if (pressed) 0x45 else 0x1F, 0xFFFFFF), argb(0x0F, 0xFFFFFF),
+                argb(if (pressed) 0x3D else 0x1A, 0xFFFFFF)
             ),
-            floatArrayOf(0f, 0.45f, 1f)
+            floatArrayOf(0f, 0.5f, 1f)
         )
-        val edge = if (lit) ACCENT_RGB else 0xFFFFFF
-        rim.strokeWidth = density * 1.2f
+        rim.strokeWidth = density
         rim.shader = vertical(
             intArrayOf(
-                argb(if (lit) 0xFF else 0xB8, edge), argb(if (lit) 0x99 else 0x2E, edge),
-                argb(if (lit) 0x80 else 0x1A, edge), argb(if (lit) 0xE6 else 0x8C, edge)
+                argb(0x73, 0xFFFFFF), argb(0x1F, 0xFFFFFF), argb(0x12, 0xFFFFFF), argb(0x40, 0xFFFFFF)
             ),
-            floatArrayOf(0f, 0.26f, 0.72f, 1f)
+            floatArrayOf(0f, 0.3f, 0.72f, 1f)
         )
         glow.strokeWidth = density * 2.6f
         glow.shader = vertical(
@@ -140,9 +130,8 @@ class GlassDrawable(
         val r = radius(area)
         if (kind == Kind.LENS) {
             if (selected || pressed) {
-                solid.color = if (selected) LENS_FILL else PRESSED
+                solid.color = if (selected) ACCENT else PRESSED
                 canvas.drawRoundRect(area, r, r, solid)
-                if (selected) canvas.drawRoundRect(area, r, r, rim)
             }
             return
         }
@@ -182,7 +171,7 @@ class GlassDrawable(
     private companion object {
         /** Sama dengan @color/accent. */
         const val ACCENT_RGB = 0x82CAFF
-        const val LENS_FILL = 0x990C0F13.toInt()
+        const val ACCENT = 0xFF82CAFF.toInt()
         const val PRESSED = 0x33FFFFFF
     }
 }

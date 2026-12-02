@@ -1,8 +1,10 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="82dp" android:height="82dp"><shape android:shape="oval"><solid android:color="@android:color/transparent" /></shape></item>
-    <item android:bottom="8dp" android:left="8dp" android:right="8dp" android:top="8dp">
-        <shape android:shape="oval">
-            <solid android:color="#FFEF4E4C" />
-        </shape>
-    </item>
-</layer-list>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shutter Lensa Angin: cincin terbuka dan satu titik, senada dengan ikon aplikasi. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="82dp" android:height="82dp" android:viewportWidth="82" android:viewportHeight="82">
+    <path android:fillColor="#40000000" android:pathData="M4,41a37,37 0 1,0 74,0a37,37 0 1,0 -74,0z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M76.19,29.57A37,37 0 1,1 52.43,5.81" />
+    <path android:fillColor="#FFEF4E4C" android:pathData="M62.86,14.84a4.3,4.3 0 1,0 8.6,0a4.3,4.3 0 1,0 -8.6,0z" />
+    <path android:fillColor="#FFEF4E4C" android:pathData="M12,41a29,29 0 1,0 58,0a29,29 0 1,0 -58,0z" />
+</vector>

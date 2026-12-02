@@ -71,19 +71,25 @@ fun main() {
     PlaneCopier.copy(view, rowStride, 1, mirrored, 6, 1, 6, 4, false, true)
     check("cermin pada area potong", mirrored.get(0) == (2 * rowStride + 9).toByte())
 
-    // Bingkai preview: layar 393x895 dp, tinggi bar status 36, anchor di belakang shutter.
-    val tall = Placement.preview(393, 895, 100, 747, 4f / 3f)
-    check("4:3 berakhir di belakang shutter", tall == Frame(0, 223, 393, 524))
-    check("persegi di tengah area 4:3", Placement.preview(393, 895, 100, 747, 1f) == Frame(0, 288, 393, 393))
-    check("16:9 tidak melewati batas atas", Placement.preview(393, 895, 100, 747, 16f / 9f) == Frame(0, 100, 393, 699))
-    check("layar pendek memakai batas atas", Placement.preview(360, 640, 84, 516, 4f / 3f) == Frame(0, 84, 360, 480))
-    val short = Placement.preview(720, 1280, 168, 1032, 16f / 9f)
+    // Bingkai preview. Layar 393x895 dp: batas atas 102, batas bawah 673.
+    val tall = Placement.preview(393, 895, 102, 673, 4f / 3f)
+    check("4:3 di antara bar dan kontrol, condong ke atas", tall == Frame(0, 118, 393, 524))
+    check("4:3 tidak menyentuh pemilih mode", tall.top + tall.height <= 673)
+    check("persegi di tengah area 4:3", Placement.preview(393, 895, 102, 673, 1f) == Frame(0, 183, 393, 393))
+    check("16:9 mulai tepat di bawah bar", Placement.preview(393, 895, 102, 673, 16f / 9f) == Frame(0, 102, 393, 699))
+    check("layar pendek mulai di bawah bar", Placement.preview(360, 640, 90, 456, 4f / 3f) == Frame(0, 90, 360, 480))
+    val short = Placement.preview(720, 1280, 168, 912, 16f / 9f)
     check("16:9 pas di layar 16:9", short == Frame(0, 0, 720, 1280))
-    val squat = Placement.preview(800, 1000, 120, 850, 16f / 9f)
+    val squat = Placement.preview(800, 1000, 120, 760, 16f / 9f)
     check("layar pendek tidak keluar batas",
         squat.height <= 1000 && squat.width <= 800 && squat.left >= 0 && squat.top == 0)
-    val tablet = Placement.preview(1200, 1400, 100, 1250, 4f / 3f)
+    val tablet = Placement.preview(1200, 1400, 100, 1100, 4f / 3f)
     check("4:3 di layar lebar muat", tablet.top + tablet.height <= 1400 && tablet.left > 0)
     check("ukuran nol aman", Placement.preview(0, 0, 0, 0, 1f) == Frame(0, 0, 0, 0))
+
+    // Jarak kontrol bawah
+    check("layar tinggi lega", Placement.bottomMargin(895) == 56)
+    check("layar pendek rapat", Placement.bottomMargin(640) == 12)
+    check("layar sedang di antaranya", Placement.bottomMargin(740) == 25)
     println("$count tes bingkai, rasio, dan potongan lulus")
 }

@@ -2,32 +2,33 @@ package com.isscdev.aerocam.ui
 
 import android.content.Context
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
-import android.view.animation.OvershootInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import com.isscdev.aerocam.R
 
 /**
- * Kapsul kaca yang muncul sekejap di tengah saat status tombol berubah, lalu hilang sendiri.
- * Tepi dan tulisannya berwarna jika statusnya aktif. Tidak menangkap sentuhan.
+ * Kapsul kaca kecil yang muncul sekejap di tengah saat status tombol berubah, lalu hilang
+ * sendiri. Titik berwarna menandakan status aktif. Tidak menangkap sentuhan.
  */
 class TogglePopup(context: Context, attrs: AttributeSet?) : TextView(context, attrs) {
     private val density = resources.displayMetrics.density
     private val accent = context.getColor(R.color.accent)
-    private val white = context.getColor(R.color.white)
-    private var glass: GlassDrawable? = null
     private var glassLook: GlassLook? = null
     private var animated = false
     private val hide = Runnable { dismiss(animated) }
 
     init {
         gravity = Gravity.CENTER
-        textSize = 12.5f
-        typeface = Typeface.DEFAULT_BOLD
-        letterSpacing = 0.09f
-        setAllCaps(true)
+        textSize = 12f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(context.getColor(R.color.white))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = View.INVISIBLE
     }
@@ -42,31 +43,38 @@ class TogglePopup(context: Context, attrs: AttributeSet?) : TextView(context, at
         animated = look.animate
         if (glassLook != look) {
             glassLook = look
-            glass = GlassDrawable(density, RADIUS, look, GlassDrawable.Kind.POPUP).also { background = it }
+            background = GlassDrawable(density, RADIUS, look, GlassDrawable.Kind.POPUP)
             // Padding dipasang setelah latar karena mengganti latar dapat meresetnya.
-            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setPadding(dp(12), dp(5), dp(12), dp(6))
         }
-        glass?.lit = active
-        maxWidth = maxOf(dp(120), host.width - dp(32))
-        text = message
-        setTextColor(if (active) accent else white)
-        translationY = (top - host.paddingTop).toFloat()
+        maxWidth = maxOf(dp(120), host.width - dp(48))
+        text = if (active) {
+            SpannableString("$DOT  $message").apply {
+                setSpan(ForegroundColorSpan(accent), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(0.75f), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            message
+        }
+        contentDescription = message
+        val restingY = (top - host.paddingTop).toFloat()
 
         val wasVisible = visibility == View.VISIBLE
         animate().cancel()
         visibility = View.VISIBLE
-        if (animated) {
-            // Muncul seperti tetesan yang melebar; jika sudah terlihat cukup berdenyut.
-            alpha = if (wasVisible) 1f else 0f
-            scaleX = if (wasVisible) 0.86f else 0.45f
-            scaleY = if (wasVisible) 0.94f else 0.7f
-            animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setInterpolator(OvershootInterpolator(2f)).setDuration(240)
+        if (animated && !wasVisible) {
+            alpha = 0f
+            scaleX = 0.82f
+            scaleY = 0.82f
+            translationY = restingY - dp(6)
+            animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(restingY)
+                .setInterpolator(DecelerateInterpolator()).setDuration(160)
                 .withEndAction(null).start()
         } else {
             alpha = 1f
             scaleX = 1f
             scaleY = 1f
+            translationY = restingY
         }
         postDelayed(hide, SHOW_MS)
     }
@@ -75,7 +83,7 @@ class TogglePopup(context: Context, attrs: AttributeSet?) : TextView(context, at
         removeCallbacks(hide)
         animate().cancel()
         if (animate && visibility == View.VISIBLE) {
-            animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setInterpolator(null).setDuration(170)
+            animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(150)
                 .withEndAction { visibility = View.INVISIBLE }.start()
         } else {
             visibility = View.INVISIBLE
@@ -90,7 +98,8 @@ class TogglePopup(context: Context, attrs: AttributeSet?) : TextView(context, at
     private fun dp(value: Int) = (value * density).toInt()
 
     private companion object {
-        const val RADIUS = 24f
-        const val SHOW_MS = 1200L
+        const val RADIUS = 20f
+        const val SHOW_MS = 1100L
+        const val DOT = "●"
     }
 }
