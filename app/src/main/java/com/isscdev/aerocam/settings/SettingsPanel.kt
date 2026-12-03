@@ -233,6 +233,7 @@ class SettingsPanel(context: Context, attrs: AttributeSet?) : FrameLayout(contex
             val view = when (row) {
                 is SettingRow.Choice -> choiceView(row, look)
                 is SettingRow.Toggle -> toggleView(row, look)
+                is SettingRow.Text -> textView(row, look)
                 is SettingRow.Info -> rowShell(row.title, look, false).also {
                     (it.getChildAt(0) as LinearLayout).addView(text(row.value, 13f, SILVER).apply {
                         gravity = Gravity.END
@@ -293,6 +294,44 @@ class SettingsPanel(context: Context, attrs: AttributeSet?) : FrameLayout(contex
                 }
                 shell.addView(option, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(2) })
             }
+        }
+        return shell
+    }
+
+    private fun textView(row: SettingRow.Text, look: GlassLook): View {
+        val shell = rowShell(row.title, look, true)
+        val line = shell.getChildAt(0) as LinearLayout
+        line.addView(text(row.value.ifEmpty { row.automatic }, 13f, ACCENT).apply {
+            gravity = Gravity.END
+            maxWidth = dp(170)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        shell.setOnClickListener {
+            val input = android.widget.EditText(context).apply {
+                setText(row.value)
+                hint = row.automatic
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(row.maxLength))
+                setSelection(text.length)
+            }
+            val holder = FrameLayout(context).apply {
+                setPadding(dp(20), dp(8), dp(20), 0)
+                addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+            }
+            android.app.AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(row.title)
+                .setView(holder)
+                .setPositiveButton("Simpan") { _, _ ->
+                    row.save(input.text.toString().trim())
+                    changed(false)
+                }
+                .setNeutralButton("Otomatis") { _, _ ->
+                    row.save("")
+                    changed(false)
+                }
+                .setNegativeButton("Batal", null)
+                .show()
         }
         return shell
     }

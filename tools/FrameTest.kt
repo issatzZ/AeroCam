@@ -87,6 +87,15 @@ fun main() {
     check("4:3 di layar lebar muat", tablet.top + tablet.height <= 1400 && tablet.left > 0)
     check("ukuran nol aman", Placement.preview(0, 0, 0, 0, 1f) == Frame(0, 0, 0, 0))
 
+    // Bingkai lebar pendek (Sinematik 2,39:1) di tengah area 4:3
+    val strip = Placement.preview(393, 895, 102, 673, 1f / 2.39f)
+    check("strip selebar layar", strip.left == 0 && strip.width == 393 && strip.height == 164)
+    check("strip di tengah area 4:3", strip.top == 118 + (524 - 164) / 2)
+    check("strip di dalam batas", strip.top >= 102 && strip.top + strip.height <= 673)
+    check("persegi tidak terpengaruh", Placement.preview(393, 895, 102, 673, 1f) == Frame(0, 183, 393, 393))
+    check("strip di layar pendek tetap di antara bar dan kontrol",
+        Placement.preview(360, 640, 90, 456, 1f / 2.39f).let { it.top >= 90 && it.top + it.height <= 456 })
+
     // Jarak kontrol bawah
     check("layar tinggi lega", Placement.bottomMargin(895) == 56)
     check("layar pendek rapat", Placement.bottomMargin(640) == 12)

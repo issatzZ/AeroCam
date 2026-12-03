@@ -46,6 +46,7 @@ import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
 import com.isscdev.aerocam.camera.CameraEngine
 import com.isscdev.aerocam.camera.CaptureMode
+import com.isscdev.aerocam.camera.PhotoFilter
 import com.isscdev.aerocam.camera.Lenses
 import com.isscdev.aerocam.camera.PhotoRatio
 import com.isscdev.aerocam.camera.ZoomStop
@@ -120,6 +121,9 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     private lateinit var pauseButton: Button
     private lateinit var modePhoto: TextView
     private lateinit var modeVideo: TextView
+    private lateinit var modeCinema: TextView
+    private lateinit var filterButton: Button
+    private var appliedFilter: PhotoFilter? = null
     private lateinit var permissionPanel: View
 
     private var countdown: CountDownTimer? = null
@@ -163,7 +167,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             CameraSnapshot(
                 engine.capabilities, engine.front, engine.liveAvailable,
                 engine.widePhoto, engine.activeLiveSize,
-                if (engine.mode == CaptureMode.VIDEO) engine.activeStabilization else null,
+                if (engine.recordsVideo) engine.activeStabilization else null,
                 engine.lensId, engine.lensSummary, engine.photoRatio, engine.photoRatios
             ),
             storage.freeBytes(),
@@ -235,6 +239,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
 
         settings = AppSettings(this)
         previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
+        // Filter pada preview memakai lapisan warna pada TextureView, yang hanya dipakai mode ini.
+        previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         // Daftar codec dibaca di background sambil penyedia kamera disiapkan.
         Thread({ LiveFrameEncoder.warmUp() }, "codec-warmup").start()
         storage = MediaStorage(this)
@@ -326,7 +332,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         findViewById<View>(R.id.modeTrack).addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
             if (r - l != oldR - oldL) view.post {
                 modeBubbleTarget = -1f
-                moveModeBubble(engine.mode == CaptureMode.VIDEO)
+                moveModeBubble(engine.mode)
             }
         }
         liveButton = findViewById(R.id.liveButton)
@@ -346,6 +352,8 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         pauseButton = findViewById(R.id.pauseButton)
         modePhoto = findViewById(R.id.modePhoto)
         modeVideo = findViewById(R.id.modeVideo)
+        modeCinema = findViewById(R.id.modeCinema)
+        filterButton = findViewById(R.id.filterButton)
         permissionPanel = findViewById(R.id.permissionPanel)
 
         modeBubble = findViewById(R.id.modeBubble)
@@ -384,6 +392,18 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         }
         modePhoto.setOnClickListener { selectMode(CaptureMode.PHOTO) }
         modeVideo.setOnClickListener { selectMode(CaptureMode.VIDEO) }
+        modeCinema.setOnClickListener { selectMode(CaptureMode.CINEMA) }
+        filterButton.setOnClickListener {
+            if (capturing || countdown != null) return@setOnClickListener
+            haptic(it)
+            val before = settings.photoFilter
+            val chosen = PhotoFilter.next(before)
+            settings.photoFilter = chosen
+            // Live bergantung pada ada-tidaknya filter, jadi sesi kamera disesuaikan.
+            if (settings.liveMode != 0 && before.isNone != chosen.isNone) engine.bind()
+            updateUi()
+            showPopup(getString(R.string.filter_title, filterName(chosen)), !chosen.isNone)
+        }
         flashButton.setOnClickListener {
             haptic(it)
             engine.cycleFlash()
@@ -393,6 +413,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         liveButton.setOnClickListener {
             if (capturing || countdown != null) return@setOnClickListener
             haptic(it)
+            if (!settings.photoFilter.isNone || settings.stampOn) {
+                showPopup(getString(R.string.filter_live_paused), false)
+                return@setOnClickListener
+            }
             settings.liveMode = (settings.liveMode + 1) % 3
             resetAdjustments()
             engine.bind()
@@ -545,7 +569,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             it.setLiquidPress(look.animate)
         }
         // Petak alat hanya diberi kaca saat aktif atau ditekan.
-        listOf(timerButton, gridButton, exposureButton, focusButton, stabButton).forEach {
+        listOf(timerButton, gridButton, exposureButton, focusButton, filterButton, stabButton).forEach {
             glass(it, 22f, GlassDrawable.Kind.BUBBLE)
             it.setLiquidPress(look.animate)
         }
@@ -574,9 +598,14 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         button.setLiquidPress(look.animate)
     }
 
-    private fun moveModeBubble(video: Boolean) {
+    /** Mode yang tampil di pemilih, urut dari kiri ke kanan. */
+    private fun modeCells(): List<CaptureMode> =
+        listOfNotNull(CaptureMode.CINEMA.takeIf { engine.cinemaAvailable }, CaptureMode.VIDEO, CaptureMode.PHOTO)
+
+    private fun moveModeBubble(mode: CaptureMode) {
         val track = findViewById<View>(R.id.modeTrack)
-        val cell = (track.width - track.paddingLeft - track.paddingRight) / 2
+        val cells = modeCells()
+        val cell = (track.width - track.paddingLeft - track.paddingRight) / cells.size
         // Sebelum layout selesai lebarnya belum diketahui; listener layout memanggil lagi.
         if (cell <= 0) return
         val params = modeBubble.layoutParams
@@ -584,8 +613,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             params.width = cell
             modeBubble.layoutParams = params
         }
-        // Urutan di layar: Video lalu Foto.
-        val target = if (video) 0f else cell.toFloat()
+        val target = (cell * cells.indexOf(mode).coerceAtLeast(0)).toFloat()
         if (target == modeBubbleTarget) return
         val first = modeBubbleTarget < 0f
         modeBubbleTarget = target
@@ -640,9 +668,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                     val dy = event.y - downY
                     val quick = event.eventTime - event.downTime < SWIPE_MS
                     if (quick && abs(dx) > swipeDistance && abs(dx) > abs(dy) * 2) {
-                        // Urutan di layar: Video lalu Foto, jadi geser ke kiri menuju Foto.
-                        val mode = if (dx < 0) CaptureMode.PHOTO else CaptureMode.VIDEO
-                        if (mode != engine.mode) selectMode(mode)
+                        // Urutan di layar: Sinematik, Video, Foto. Geser ke kiri menuju Foto.
+                        val cells = modeCells()
+                        val index = cells.indexOf(engine.mode) + if (dx < 0) 1 else -1
+                        cells.getOrNull(index)?.let { selectMode(it) }
                     } else if (abs(dx) <= tapSlop && abs(dy) <= tapSlop) {
                         onPreviewTap(event.x, event.y)
                     }
@@ -695,6 +724,13 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         closeOverlays()
         engine.switchMode(mode)
         updateUi()
+        if (engine.mode == CaptureMode.CINEMA) {
+            val fps = engine.cinemaFps
+            showPopup(
+                if (fps != null) getString(R.string.cinema_title_fps, fps) else getString(R.string.cinema_title),
+                true
+            )
+        }
     }
 
     private fun onShutter() {
@@ -703,7 +739,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             toolsOpen = false
             updateUi()
         }
-        if (engine.mode == CaptureMode.VIDEO) {
+        if (engine.recordsVideo) {
             if (engine.isRecording) engine.stopRecording() else startVideo()
             return
         }
@@ -872,12 +908,27 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         finishCaptureIfIdle()
         statusText.visibility = View.GONE
         applyFrame()
-        zoomState = null
+        // Kamera bisa mengirim data zoom sebelum fungsi ini dipanggil; datanya jangan dibuang.
+        val latest = engine.camera?.cameraInfo?.zoomState?.value ?: zoomState
         zoomStops = emptyList()
         zoomButtons.removeAllViews()
-        engine.camera?.cameraInfo?.zoomState?.value?.let { onZoomChanged(it) }
+        latest?.let { onZoomChanged(it) }
         updateUi()
         settingsPanel.refresh()
+        controls.removeCallbacks(zoomCheck)
+        controls.postDelayed(zoomCheck, 700)
+    }
+
+    /** Jaring pengaman: jika tombol zoom masih kosong sesaat setelah kamera siap, bangun ulang. */
+    private val zoomCheck = Runnable {
+        if (zoomStops.isNotEmpty() || isFinishing || isDestroyed) return@Runnable
+        val state = engine.camera?.cameraInfo?.zoomState?.value
+        if (state != null) {
+            onZoomChanged(state)
+            updateUi()
+        } else {
+            CrashLog.note(this, "Tombol zoom kosong: kamera belum memberi data zoom", null)
+        }
     }
 
     private fun onZoomStop(view: View, stop: ZoomStop) {
@@ -907,6 +958,16 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         resetAdjustments()
         engine.selectLens(stop.lensId, stop.zoom)
         updateUi()
+    }
+
+    override fun onCinemaUnavailable() {
+        toast(getString(R.string.cinema_unavailable))
+        applyFrame()
+        updateUi()
+    }
+
+    override fun onFilterNotApplied(memory: Boolean) {
+        toast(getString(if (memory) R.string.filter_memory else R.string.filter_failed))
     }
 
     override fun onRatioUnavailable() {
@@ -997,7 +1058,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun showFlashPopup() {
-        if (engine.mode == CaptureMode.VIDEO) {
+        if (engine.recordsVideo) {
             val on = engine.torchOn
             showPopup(getString(if (on) R.string.torch_on else R.string.torch_off), on)
             return
@@ -1043,6 +1104,33 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
                 else -> R.string.value_auto
             }
         )
+    }
+
+    private fun filterName(filter: PhotoFilter): String = getString(
+        when (filter) {
+            PhotoFilter.NONE -> R.string.filter_none
+            PhotoFilter.DRAMATIC -> R.string.filter_dramatic
+            PhotoFilter.WARM -> R.string.filter_warm
+            PhotoFilter.COOL -> R.string.filter_cool
+            PhotoFilter.MONO -> R.string.filter_mono
+        }
+    )
+
+    /**
+     * Preview memakai matriks warna yang sama dengan penyimpan foto. Lapisan hanya dipasang
+     * saat filter aktif supaya tanpa filter tidak ada beban tambahan.
+     */
+    private fun applyPreviewFilter(filter: PhotoFilter) {
+        if (filter == appliedFilter) return
+        appliedFilter = filter
+        if (filter.isNone) {
+            previewView.setLayerType(View.LAYER_TYPE_NONE, null)
+        } else {
+            val paint = android.graphics.Paint().apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(filter.matrix)
+            }
+            previewView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+        }
     }
 
     /** Teks petak alat: nama di baris atas, nilai berwarna di baris bawah. */
@@ -1172,7 +1260,7 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
     }
 
     private fun updateUi() {
-        val video = engine.mode == CaptureMode.VIDEO
+        val video = engine.recordsVideo
         val recording = engine.isRecording
         val caps = engine.capabilities
 
@@ -1199,13 +1287,15 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         )
 
         showTopButton(liveButton, !video && engine.liveAvailable)
-        when (settings.liveMode) {
+        // Selama filter atau cap info dipakai Live dijeda, jadi tombolnya tampil mati.
+        val liveShown = if (settings.photoFilter.isNone && !settings.stampOn) settings.liveMode else 0
+        when (liveShown) {
             1 -> liveButton.show(CameraToggle.Level.ON)
             2 -> liveButton.show(CameraToggle.Level.AUTO, mark = "A")
             else -> liveButton.show(CameraToggle.Level.OFF)
         }
         liveButton.contentDescription = getString(
-            when (settings.liveMode) {
+            when (liveShown) {
                 1 -> R.string.live_on
                 2 -> R.string.live_auto
                 else -> R.string.live_off
@@ -1250,6 +1340,10 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
             getString(if (manualFocus != null) R.string.value_manual else R.string.value_auto),
             manualFocus != null
         )
+        filterButton.visibility = if (video) View.GONE else View.VISIBLE
+        val filter = settings.photoFilter
+        tile(filterButton, R.string.tool_filter, filterName(filter), !filter.isNone)
+        applyPreviewFilter(if (video) PhotoFilter.NONE else filter)
         val stabChoices = Stabilization.choices(caps.videoStabilization, caps.previewStabilization)
         stabButton.visibility = if (video && stabChoices.isNotEmpty()) View.VISIBLE else View.GONE
         tile(
@@ -1272,12 +1366,21 @@ class MainActivity : ComponentActivity(), CameraEngine.Listener {
         pauseButton.visibility = if (recording) View.VISIBLE else View.GONE
         pauseButton.text = getString(if (paused) R.string.resume else R.string.pause)
         galleryButton.isEnabled = !recording
+        val cinema = engine.mode == CaptureMode.CINEMA
         modePhoto.isSelected = !video
-        modeVideo.isSelected = video
+        modeVideo.isSelected = video && !cinema
+        modeCinema.isSelected = cinema
         modePhoto.isEnabled = !recording
         modeVideo.isEnabled = !recording
-        findViewById<View>(R.id.modeTrack).alpha = if (recording) 0.4f else 1f
-        moveModeBubble(video)
+        modeCinema.isEnabled = !recording
+        modeCinema.visibility = if (engine.cinemaAvailable) View.VISIBLE else View.GONE
+        val track = findViewById<View>(R.id.modeTrack)
+        track.alpha = if (recording) 0.4f else 1f
+        val trackWidth = ((if (engine.cinemaAvailable) 255 else 172) * resources.displayMetrics.density).toInt()
+        if (track.layoutParams.width != trackWidth) {
+            track.layoutParams = track.layoutParams.also { it.width = trackWidth }
+        }
+        moveModeBubble(engine.mode)
         shutter.setImageResource(
             when {
                 recording -> R.drawable.shutter_stop

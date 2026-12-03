@@ -13,6 +13,12 @@ object Placement {
      */
     fun preview(screenWidth: Int, screenHeight: Int, topLimit: Int, bottomLimit: Int, portrait: Float): Frame {
         if (screenWidth <= 0 || screenHeight <= 0 || portrait <= 0f) return Frame(0, 0, 0, 0)
+        // Bingkai lebar yang pendek (Sinematik) diletakkan di tengah area 4:3.
+        if (portrait < 0.99f) {
+            val area = preview(screenWidth, screenHeight, topLimit, bottomLimit, 4f / 3f)
+            val height = (screenWidth * portrait).roundToInt()
+            return Frame(0, area.top + (area.height - height) / 2, screenWidth, height)
+        }
         // Persegi diletakkan di tengah area yang ditempati foto 4:3.
         if (portrait <= 1.01f) {
             val area = preview(screenWidth, screenHeight, topLimit, bottomLimit, 4f / 3f)

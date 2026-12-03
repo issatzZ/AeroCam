@@ -1,6 +1,8 @@
 package com.isscdev.aerocam.settings
 
 import com.isscdev.aerocam.camera.PhotoRatio
+import com.isscdev.aerocam.camera.StampStyle
+import com.isscdev.aerocam.camera.StampText
 import com.isscdev.aerocam.R
 import com.isscdev.aerocam.camera.CameraCapabilities
 import com.isscdev.aerocam.camera.Stabilization
@@ -80,6 +82,23 @@ class SettingsMenu(private val settings: AppSettings) {
             "Timer", listOf("Mati", "3 detik", "10 detik"),
             timers.indexOf(settings.timerSeconds).coerceAtLeast(0), rebind = false
         ) { settings.timerSeconds = timers[it] }
+        rows += SettingRow.Toggle("Cap info", settings.stampOn, rebind = true) { settings.stampOn = !settings.stampOn }
+        if (settings.stampOn) {
+            rows += SettingRow.Text(
+                "Nama di cap", settings.stampName, "Otomatis (${android.os.Build.MODEL})", StampText.MAX_NAME
+            ) { settings.stampName = it }
+            val styles = StampStyle.entries
+            rows += SettingRow.Choice(
+                "Warna latar cap", styles.map { it.label }, styles.indexOf(settings.stampStyle), rebind = false
+            ) { settings.stampStyle = styles[it] }
+            rows += SettingRow.Toggle("Cap: shutter dan ISO", settings.stampExposure, rebind = false) {
+                settings.stampExposure = !settings.stampExposure
+            }
+            rows += SettingRow.Toggle("Cap: tanggal dan jam", settings.stampDate, rebind = false) {
+                settings.stampDate = !settings.stampDate
+            }
+            rows += SettingRow.Info("Live Photo", "Dijeda saat cap aktif")
+        }
         return SettingCategory("photo", "Foto", summary, R.drawable.ic_photo, rows)
     }
 

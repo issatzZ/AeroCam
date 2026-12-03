@@ -2,7 +2,10 @@ package com.isscdev.aerocam.settings
 
 import android.app.ActivityManager
 import android.content.Context
+import com.isscdev.aerocam.camera.PhotoFilter
 import com.isscdev.aerocam.camera.PhotoRatio
+import com.isscdev.aerocam.camera.StampSpec
+import com.isscdev.aerocam.camera.StampStyle
 
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("aerocam", Context.MODE_PRIVATE)
@@ -112,6 +115,36 @@ class AppSettings(context: Context) {
     var stabilization: Int
         get() = prefs.getInt("stabilization", 1)
         set(v) = prefs.edit().putInt("stabilization", v).apply()
+
+    /** Filter warna foto yang dipilih di baris alat; bawaan tanpa filter. */
+    var photoFilter: PhotoFilter
+        get() = PhotoFilter.fromKey(prefs.getString("photo_filter", null))
+        set(v) = prefs.edit().putString("photo_filter", v.key).apply()
+
+    /** Cap info di foto: mati sampai dinyalakan pengguna. */
+    var stampOn: Boolean
+        get() = prefs.getBoolean("stamp_on", false)
+        set(v) = prefs.edit().putBoolean("stamp_on", v).apply()
+
+    /** Nama di kapsul; kosong berarti nama perangkat. */
+    var stampName: String
+        get() = prefs.getString("stamp_name", "") ?: ""
+        set(v) = prefs.edit().putString("stamp_name", v).apply()
+
+    var stampStyle: StampStyle
+        get() = StampStyle.fromKey(prefs.getString("stamp_style", null))
+        set(v) = prefs.edit().putString("stamp_style", v.key).apply()
+
+    var stampExposure: Boolean
+        get() = prefs.getBoolean("stamp_exposure", true)
+        set(v) = prefs.edit().putBoolean("stamp_exposure", v).apply()
+
+    var stampDate: Boolean
+        get() = prefs.getBoolean("stamp_date", true)
+        set(v) = prefs.edit().putBoolean("stamp_date", v).apply()
+
+    val stampSpec: StampSpec
+        get() = StampSpec(stampName, stampStyle, stampExposure, stampDate)
 
     var videoFps: Int
         get() = prefs.getInt("video_fps", 30)

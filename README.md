@@ -1,16 +1,21 @@
 # AeroCam
 Capture Beyond Limits.
 
-Versi 0.6.4: **tampilan kamera disusun ulang dengan ciri khas AeroCam**, ikon baru, popup kecil,
-rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
+Versi 0.7.1: **cap info di foto** (opsional), serta filter foto dan mode Sinematik dari 0.7.0, di atas tampilan kaca khas AeroCam, ikon baru,
+popup kecil, rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan laporan perangkat.
 
 > Status verifikasi: v0.4.1 sudah di-build di GitHub, terpasang di HP, dan dilaporkan aman.
 > v0.6.0 berhasil di-build; v0.6.1 dan v0.6.2 sudah dilihat di HP lewat screenshot (tampilan
 > dinilai masih terlalu klasik, terlalu ke bawah, dan popup terlalu besar). Fungsi 0.5.0-0.6.x
 > belum ada laporan uji lengkap.
 > v0.6.3 terpasang di HP tetapi layar preview hitam (sudut bulat menutupi gambar); diperbaiki di 0.6.4.
-> v0.6.4 lolos tes logika, pemeriksaan resource, dan pemeriksaan tipe dengan stub AndroidX,
-> tetapi **belum ada laporan build maupun uji di HP**. Tampilan barunya baru dilihat lewat simulasi.
+> v0.6.4 terpasang: preview tampil, tetapi angka zoom hilang; 0.6.5 membuat pembangunan tombol zoom
+> lebih tahan terhadap urutan data kamera dan mencatat jika masih kosong (menu Tentang > Laporan).
+> v0.6.5 sudah dibangun, tetapi belum ada laporan apakah angka zoom kembali muncul.
+> v0.7.1 menambah cap info dengan pemeriksaan yang sama dan juga belum pernah dijalankan di HP.
+> v0.7.0 lolos tes logika (filter, bingkai, FPS Sinematik), pemeriksaan resource, dan pemeriksaan tipe
+> dengan stub AndroidX, tetapi **belum pernah di-build atau dijalankan di HP**. Kode CameraX-nya
+> (potongan 2,39:1 pada video, lapisan warna pada preview) baru diperiksa dari sumber dan dokumentasi.
 
 ## Tampilan dan pengaturan
 - **Bar kaca ringkas** di atas berisi Flash, Live, Rasio, Alat, dan Pengaturan. Lebarnya mengikuti
@@ -19,12 +24,12 @@ rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan l
   Bingkainya mengikuti rasio. Gambar tinggi (16:9, Video) boleh berlanjut ke belakang kontrol.
 - **Popup kecil** (satu baris, titik biru jika aktif) muncul berjarak di dalam bagian atas gambar,
   tidak menempel pada tombol, hilang sendiri sekitar satu detik.
-- Tombol **Alat** membuka baris Timer, Grid, Cahaya, Fokus, dan Stabil (Video) di bawah bar atas.
+- Tombol **Alat** membuka baris Timer, Grid, Cahaya, Fokus, Filter (Foto), dan Stabil (Video) di bawah bar atas.
   Mengetuk preview menutupnya.
 - **Kapsul zoom** melayang di dalam tepi bawah gambar; yang aktif berisi biru. Penggeser muncul saat
   angka yang sudah aktif diketuk lagi. Pinch tetap berfungsi.
-- **Pemilih Video/Foto** ringkas dengan gelembung biru yang bergeser. Geser preview ke kiri atau kanan
-  juga mengganti mode.
+- **Pemilih Sinematik/Video/Foto** ringkas dengan gelembung biru yang bergeser. Geser preview ke kiri
+  atau kanan juga mengganti mode. Sinematik disembunyikan jika kamera menolaknya.
 - **Shutter "Lensa Angin"**: cincin terbuka dengan satu titik, senada dengan ikon aplikasi, dan berputar
   sekali saat foto diambil (jika animasi aktif). Tombol ganti kamera ikut berputar.
 - Jarak kontrol bawah menyesuaikan tinggi layar: lega di layar tinggi, rapat di layar pendek.
@@ -35,6 +40,51 @@ rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan l
   popup), animasi, grid, getaran. HP ber-RAM rendah memakai Mode ringan sejak awal.
 - Opsi yang tidak didukung kamera tidak ditampilkan.
 - Galeri dan viewer susunannya tetap.
+
+## Filter foto (0.7.0)
+- Ketuk **Alat > Filter** untuk bergantian: Asli, Dramatis, Hangat, Dingin, Mono. Pilihan diingat.
+- Tiap filter hanyalah satu matriks warna 4x5. Preview memakai matriks itu lewat lapisan warna pada
+  tampilan kamera, dan foto disimpan dengan rumus yang sama, jadi hasil mengikuti preview. Selisih
+  pembulatan paling banyak 1 level warna (diuji di `tools/FilterTest.kt`).
+- Filter diterapkan **setelah** foto disimpan: foto dibaca, diwarnai, lalu ditulis ulang sebagai JPEG
+  kualitas 95. Orientasi, waktu, dan data kamera EXIF disalin kembali. Foto yang sudah terfilter
+  dikompres satu kali lagi, jadi ukuran file bisa sedikit berbeda.
+- **Filter tidak berlaku untuk Video dan Sinematik.** Tombolnya tidak tampil di sana.
+- **Live Photo dijeda selama filter dipakai** (klip gerak tidak ikut diwarnai). Tombol Live tampil mati
+  dan mengetuknya menjelaskan alasannya. Pilih Asli untuk memakai Live lagi.
+- Jika memori HP tidak cukup untuk foto sebesar itu, foto tetap tersimpan **tanpa filter** dan ada
+  pemberitahuan. Foto tidak pernah hilang karena filter.
+- Preview kini memakai mode kompatibel CameraX (TextureView) agar lapisan warna bisa dipasang.
+  Dampaknya pada kelancaran belum diukur; jika terasa lebih berat, laporkan.
+
+## Cap info di foto (0.7.1)
+- Pengaturan > Foto > **Cap info**. **Mati secara bawaan**; pengguna yang memutuskan.
+- Kapsul kaca di bagian bawah foto: nama (kiri atas), AEROCAM (kiri bawah), lalu shutter, ISO,
+  tanggal dan jam (kanan). Foto di layar dengan orientasi apa pun (tegak, mendatar, 1:1) tetap
+  menaruh kapsul di bagian bawah yang terlihat.
+- Bisa diatur: **nama** (kosong = nama model perangkat), **warna latar** (Gelap, Terang, Biru), dan
+  menampilkan atau menyembunyikan shutter dan ISO serta tanggal dan jam.
+- Shutter dan ISO dibaca dari data EXIF foto itu sendiri. Jika kamera tidak menulisnya, bagian itu
+  tidak ditampilkan; angkanya tidak dikarang.
+- **Jarak fokus tidak ditampilkan**: banyak HP tidak memberi angka yang bisa dipercaya.
+- Cap **menempel permanen di piksel** dan tidak bisa dihapus. Data yang sama tetap ada di EXIF.
+- **Live Photo dijeda selama cap info aktif** (sama seperti saat filter dipakai), karena menulis
+  ulang foto Live bisa merusak struktur Motion Photo. Cap untuk Live belum ada.
+- Berjalan di jalur yang sama dengan filter: foto disimpan, digambari, lalu ditulis ulang sebagai JPEG
+  kualitas 95. Jika memori tidak cukup, foto tetap tersimpan tanpa cap dan ada pemberitahuan.
+
+## Mode Sinematik (0.7.0)
+- Merekam video **dipotong ke 2,39:1** dari klip yang benar-benar direkam. Preview, file video, dan
+  bingkai di layar sama. Bukan bilah hitam tempelan.
+- **24 fps hanya diminta jika kamera mencantumkannya** untuk resolusi itu. Jika tidak, dipakai FPS
+  pilihan di Pengaturan bila didukung, atau bawaan kamera. Angka yang tampil di popup adalah target.
+- Stabilisasi mengikuti pengaturan Video dan hanya aktif jika kamera mendukungnya.
+- **Bingkai dikunci tegak.** Gambar 1080p menjadi sekitar 1080 x 452 piksel dan tidak berputar jika
+  HP dimiringkan. Merekam dengan HP mendatar belum didukung di versi ini.
+- Tidak ada blur latar atau pindah fokus tiruan, dan **belum ada warna ala film** (itu tidak masuk
+  0.7.0 karena CameraX tidak memberi jalur warna yang sama untuk preview dan file video).
+- Jika kamera menolak potongan ini, AeroCam kembali ke Video biasa dan menyembunyikan Sinematik
+  untuk kamera itu sampai aplikasi dibuka ulang.
 
 ## Rasio foto
 - **4:3** dan **16:9** memakai ukuran dari kamera. 16:9 hanya muncul jika kamera punya ukurannya.
@@ -51,7 +101,7 @@ rasio foto, galeri internal, Live Photo, stabilisasi video, deteksi lensa, dan l
 1. Buat repository GitHub baru, lalu upload **isi** folder `AeroCam` (termasuk folder
    tersembunyi `.github`) ke root repository. Paling aman memakai git:
 
-       git init && git add . && git commit -m "AeroCam 0.6.4"
+       git init && git add . && git commit -m "AeroCam 0.7.1"
        git branch -M main
        git remote add origin <URL-repo>
        git push -u origin main
@@ -207,7 +257,7 @@ Dampaknya terhadap kelancaran di HP belum diukur.
 ## Belum ada (sengaja tidak diberi tombol)
 | Tahap | Isi |
 |---|---|
-| 0.7.0 | Filter foto, mode Sinematik (bingkai lebar dan warna film, tanpa blur latar tiruan) |
+| 0.7.x | Warna ala film untuk Sinematik, Sinematik mendatar (belum feasible di 0.7.0) |
 | 0.8.0 | Portrait, HDR, Malam hanya jika dibuka pabrikan lewat CameraX Extensions; autofokus; garis level |
 | 0.9.0 | Tampilan baru galeri dan viewer, pengaturan intensitas animasi |
 | 1.0.0 | Rilis gratis lewat GitHub Releases, panduan instalasi, uji di beberapa HP berbeda |
@@ -226,6 +276,35 @@ Catatan:
 - Foto kamera depan disimpan mirror, sama seperti preview.
 
 ## Checklist uji di HP
+Baru di 0.7.1:
+- [ ] Pengaturan > Foto > Cap info nyala: muncul kolom nama, warna latar, dan dua saklar isi.
+- [ ] Foto dengan cap: kapsul di bagian bawah, teks terbaca, tidak terpotong. Coba tegak, mendatar,
+      kamera depan, dan 1:1. Kapsul harus selalu di bawah foto yang terlihat di galeri.
+- [ ] Nama custom tersimpan; kosongkan (tombol Otomatis) kembali ke nama model HP.
+- [ ] Tiga warna latar terbaca di foto terang dan gelap.
+- [ ] Shutter dan ISO sesuai kenyataan; jika kamera tidak mencatatnya, bagian itu hilang (bukan salah).
+- [ ] Cap info mati: foto persis seperti sebelumnya. Cap + filter sekaligus bisa.
+- [ ] Cap aktif: tombol Live tampil mati dan menjelaskan alasannya.
+
+Baru di 0.7.0:
+- [ ] Pasang di atas 0.6.5 tanpa uninstall. Preview tetap muncul (tidak hitam) di 4:3, 16:9, 1:1, Video.
+- [ ] Alat > Filter: preview berubah warna saat berganti Asli, Dramatis, Hangat, Dingin, Mono.
+- [ ] Ambil satu foto per filter: warna foto di galeri mirip dengan preview. Arah foto benar
+      (tegak, mendatar, kamera depan). Info foto (waktu, kamera) masih ada.
+- [ ] Saat filter aktif, tombol Live tampil mati dan mengetuknya menampilkan popup penjelasan.
+      Kembali ke Asli: Live bisa dipakai lagi.
+- [ ] Foto 1:1 dengan filter: tersimpan persegi dan berwarna.
+- [ ] Sinematik: bingkai lebar tampil di tengah, popup menyebut 2,39:1 (dan fps jika ada).
+- [ ] Rekam beberapa detik di Sinematik: putar di galeri. Apakah rasionya sekitar 2,39:1 dan tidak
+      ada bilah hitam, tidak gepeng, tidak terbalik. Cek tiap kamera belakang dan depan.
+- [ ] Info video (di galeri atau aplikasi lain): berapa fps sebenarnya dan resolusi.
+- [ ] Putar HP saat di Sinematik: bingkai tidak berpindah. Ganti ke Video: bingkai 16:9 normal.
+- [ ] Geser preview kiri/kanan mengganti Sinematik, Video, Foto.
+- [ ] Zoom (1x, 2, 5) masih muncul di semua mode.
+
+Baru di 0.6.5:
+- [ ] Angka zoom (1x, 2, 5) muncul di atas pemilih mode; jika tidak, kirim Laporan perangkat.
+
 Baru di 0.6.4:
 - [ ] Preview tampil (tidak hitam) di 4:3, 16:9, 1:1, Video; hanya empat sudutnya yang bulat.
 - [ ] Angka zoom muncul setelah kamera siap.
@@ -305,7 +384,7 @@ Fungsi umum:
 
 ## Struktur
     app/src/main/java/com/isscdev/aerocam/
-      camera/       mesin CameraX, deteksi kemampuan dan lensa, aturan stabilisasi
+      camera/       mesin CameraX, deteksi kemampuan dan lensa, aturan stabilisasi, filter, format Sinematik
       diagnostics/  catatan error dan laporan perangkat
       gallery/      grid, viewer, zoom, pemutar video
       livephoto/    buffer, encoder, penyimpanan, database, pilih frame
@@ -316,4 +395,4 @@ Fungsi umum:
       utils/        format teks
 
 Tes logika (buffer Live, format Motion Photo, kelancaran, blur, stabilisasi, lensa, teks
-laporan, serta bingkai, rasio, dan potongan klip) ada di `tools/`.
+laporan, filter warna, cap info, FPS Sinematik, serta bingkai, rasio, dan potongan klip) ada di `tools/`.

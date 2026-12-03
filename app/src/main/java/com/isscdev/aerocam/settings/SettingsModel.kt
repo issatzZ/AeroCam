@@ -17,6 +17,15 @@ sealed class SettingRow {
         val flip: () -> Unit
     ) : SettingRow()
 
+    /** Teks bebas yang diisi lewat kotak dialog. [value] kosong berarti memakai [automatic]. */
+    class Text(
+        val title: String,
+        val value: String,
+        val automatic: String,
+        val maxLength: Int,
+        val save: (String) -> Unit
+    ) : SettingRow()
+
     class Info(val title: String, val value: String) : SettingRow()
 
     class Action(val title: String, val run: () -> Unit) : SettingRow()

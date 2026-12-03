@@ -58,7 +58,8 @@ import com.isscdev.aerocam.settings.AppSettings
 import com.isscdev.aerocam.storage.MediaStorage
 import java.util.concurrent.TimeUnit
 
-enum class CaptureMode { PHOTO, VIDEO }
+/** CINEMA adalah rekaman video yang dipotong 2,39:1 (lihat [CinemaFormat]). */
+enum class CaptureMode { PHOTO, VIDEO, CINEMA }
 
 /**
  * Pemilik tunggal sesi CameraX. Hanya use case untuk mode aktif yang diikat
@@ -88,6 +89,9 @@ class CameraEngine(
         fun onStabilizationChanged()
         fun onLensUnavailable()
         fun onRatioUnavailable()
+        fun onCinemaUnavailable()
+        /** Foto tersimpan tanpa filter; [memory] true jika karena memori tidak cukup. */
+        fun onFilterNotApplied(memory: Boolean)
     }
 
     var mode = CaptureMode.PHOTO
@@ -131,7 +135,30 @@ class CameraEngine(
 
     /** Tinggi dibagi lebar gambar yang tampil saat HP tegak. */
     val framePortrait: Float
-        get() = if (mode == CaptureMode.VIDEO) PhotoRatio.WIDE.portrait else photoRatio.portrait
+        get() = when (mode) {
+            CaptureMode.CINEMA -> CinemaFormat.PORTRAIT
+            CaptureMode.VIDEO -> PhotoRatio.WIDE.portrait
+            else -> photoRatio.portrait
+        }
+
+    /** true untuk mode yang merekam video (Video dan Sinematik). */
+    val recordsVideo: Boolean get() = mode != CaptureMode.PHOTO
+
+    /** FPS yang diminta untuk Sinematik di sesi ini; null jika kamera dibiarkan memilih. */
+    var cinemaFps: Int? = null
+        private set
+
+    /** Kamera atau lensa yang menolak potongan 2,39:1 di sesi ini. */
+    private val cinemaFailed = mutableSetOf<String>()
+    val cinemaAvailable: Boolean get() = cameraKey !in cinemaFailed
+
+    /** Sinematik dikunci pada orientasi tegak agar bingkai tidak berpindah saat HP diputar. */
+    private val captureRotation: Int
+        get() = if (mode == CaptureMode.CINEMA) android.view.Surface.ROTATION_0 else rotation
+
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "aerocam-filter").apply { isDaemon = true }
+    }
 
     private var backCameras = BackCameras.NONE
     private var camerasScanned = false
@@ -204,6 +231,15 @@ class CameraEngine(
                 listener.onStabilizationChanged()
             }
         } else if (error != null && error.code == CameraState.ERROR_STREAM_CONFIG &&
+            mode == CaptureMode.CINEMA && !isRecording
+        ) {
+            cinemaFailed += cameraKey
+            mode = CaptureMode.VIDEO
+            handler.post {
+                bind()
+                listener.onCinemaUnavailable()
+            }
+        } else if (error != null && error.code == CameraState.ERROR_STREAM_CONFIG &&
             lensId != null && !isRecording
         ) {
             dropLens()
@@ -247,6 +283,9 @@ class CameraEngine(
         }
         if (front || lensId in brokenLenses) lensId = null
         val selector = selectorFor(lensId)
+        // Kamera ini pernah menolak potongan 2,39:1 di sesi ini.
+        val cinemaDropped = mode == CaptureMode.CINEMA && !cinemaAvailable
+        if (cinemaDropped) mode = CaptureMode.VIDEO
 
         release()
         var requested = StabilizationMode.OFF
@@ -254,18 +293,18 @@ class CameraEngine(
             // Baca kemampuan sebelum bind agar resolusi dan FPS yang diminta valid.
             val info = selector.filter(provider.availableCameraInfos).first()
             capabilities = capabilityCache.getOrPut(cameraKey) { CameraCapabilities.read(info) }
-            if (mode == CaptureMode.VIDEO) {
+            if (recordsVideo) {
                 requested = Stabilization.resolve(
                     settings.stabilization, capabilities.videoStabilization,
                     capabilities.previewStabilization, blockedStabilization[cameraKey].orEmpty()
                 )
             }
 
-            val ratio = if (mode == CaptureMode.PHOTO) photoAspect()
+            val ratio = if (!recordsVideo) photoAspect()
                 else AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
             val previewBuilder = Preview.Builder()
                 .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
-                .setTargetRotation(rotation)
+                .setTargetRotation(captureRotation)
             // Berlaku juga untuk rekaman karena keduanya diikat dalam satu sesi.
             if (requested == StabilizationMode.ENHANCED) previewBuilder.setPreviewStabilizationEnabled(true)
             val square = mode == CaptureMode.PHOTO && photoRatio == PhotoRatio.SQUARE
@@ -273,7 +312,8 @@ class CameraEngine(
             newPreview.surfaceProvider = previewView.surfaceProvider
             preview = newPreview
 
-            val wantLive = mode == CaptureMode.PHOTO && settings.liveMode != 0 && liveAvailable
+            val wantLive = mode == CaptureMode.PHOTO && settings.liveMode != 0 && liveAvailable &&
+                settings.photoFilter.isNone && !settings.stampOn
             var output: UseCase = if (mode == CaptureMode.PHOTO) {
                 buildImageCapture(favorMotion = wantLive && settings.liveSmooth)
             } else buildVideoCapture(requested)
@@ -312,6 +352,7 @@ class CameraEngine(
             listener.onCameraReady(capabilities)
             if (liveRejected) listener.onLiveUnavailable()
             if (liveLowered) listener.onLiveReduced()
+            if (cinemaDropped) listener.onCinemaUnavailable()
         } catch (e: Exception) {
             closeLive()
             Log.e(TAG, "Bind kamera gagal", e)
@@ -334,6 +375,14 @@ class CameraEngine(
                 listener.onRatioUnavailable()
                 return
             }
+            if (mode == CaptureMode.CINEMA) {
+                // Potongan 2,39:1 ditolak kamera ini: kembali ke Video biasa.
+                cinemaFailed += cameraKey
+                mode = CaptureMode.VIDEO
+                bind()
+                listener.onCinemaUnavailable()
+                return
+            }
             if (lensId != null) {
                 dropLens()
                 bind()
@@ -354,9 +403,11 @@ class CameraEngine(
         provider: ProcessCameraProvider, selector: CameraSelector, square: Boolean,
         vararg cases: UseCase
     ): Camera {
-        if (!square) return provider.bindToLifecycle(activity, selector, *cases)
+        val cinema = mode == CaptureMode.CINEMA
+        if (!square && !cinema) return provider.bindToLifecycle(activity, selector, *cases)
+        val crop = if (cinema) Rational(CinemaFormat.ASPECT_WIDTH, CinemaFormat.ASPECT_HEIGHT) else Rational(1, 1)
         val group = UseCaseGroup.Builder()
-            .setViewPort(ViewPort.Builder(Rational(1, 1), rotation).build())
+            .setViewPort(ViewPort.Builder(crop, captureRotation).build())
         cases.forEach { group.addUseCase(it) }
         return provider.bindToLifecycle(activity, selector, group.build())
     }
@@ -547,15 +598,19 @@ class CameraEngine(
                 QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality))
             )
             .build()
-        val builder = VideoCapture.Builder(recorder).setTargetRotation(rotation)
+        val builder = VideoCapture.Builder(recorder).setTargetRotation(captureRotation)
         if (stabilization == StabilizationMode.STANDARD) builder.setVideoStabilizationEnabled(true)
-        val fps = settings.videoFps
-        if (fps in capabilities.fpsFor(height)) builder.setTargetFrameRate(Range(fps, fps))
+        val available = capabilities.fpsFor(height)
+        val fps = if (mode == CaptureMode.CINEMA) CinemaFormat.targetFps(available, settings.videoFps)
+            else settings.videoFps.takeIf { it in available }
+        cinemaFps = if (mode == CaptureMode.CINEMA) fps else null
+        if (fps != null) builder.setTargetFrameRate(Range(fps, fps))
         return builder.build().also { videoCapture = it }
     }
 
     fun switchMode(newMode: CaptureMode) {
         if (isRecording || newMode == mode) return
+        if (newMode == CaptureMode.CINEMA && !cinemaAvailable) return
         mode = newMode
         bind()
     }
@@ -575,13 +630,13 @@ class CameraEngine(
         imageCapture?.targetRotation = value
         imageAnalysis?.targetRotation = value
         // Orientasi video dikunci selama satu rekaman berlangsung.
-        if (!isRecording) videoCapture?.targetRotation = value
+        if (!isRecording && mode != CaptureMode.CINEMA) videoCapture?.targetRotation = value
     }
 
     /** Foto: OFF -> AUTO -> ON. Video: senter mati/nyala. */
     fun cycleFlash() {
         if (!capabilities.hasFlash) return
-        if (mode == CaptureMode.VIDEO) {
+        if (recordsVideo) {
             torchOn = !torchOn
             camera?.cameraControl?.enableTorch(torchOn)
         } else {
@@ -601,6 +656,9 @@ class CameraEngine(
         }
         val encoder = liveEncoder
         val session = encoder?.let { startLiveSession(it) }
+        // Filter dipakai pada foto yang disimpan; Live tidak aktif selama filter dipilih.
+        val filter = if (session == null) settings.photoFilter else PhotoFilter.NONE
+        val stamp = if (session == null && settings.stampOn) settings.stampSpec else null
         capture.takePicture(
             storage.photoOptions(mirrored = front, live = session != null),
             ContextCompat.getMainExecutor(activity),
@@ -613,7 +671,10 @@ class CameraEngine(
                     // Cadangan bila perangkat tidak memanggil onCaptureStarted.
                     encoder?.markAnchor()
                     session?.photoSaved(results.savedUri)
-                    listener.onPhotoSaved(results.savedUri)
+                    val saved = results.savedUri
+                    if ((filter.isNone && stamp == null) || saved == null) {
+                        listener.onPhotoSaved(saved)
+                    } else applyFilter(saved, filter, stamp)
                 }
 
                 override fun onError(e: ImageCaptureException) {
@@ -630,6 +691,23 @@ class CameraEngine(
                 }
             }
         )
+    }
+
+    /** Menulis ulang foto yang sudah tersimpan dengan filter, lalu melapor ke UI. */
+    private fun applyFilter(uri: Uri, filter: PhotoFilter, stamp: StampSpec?) {
+        val resolver = activity.contentResolver
+        val heap = Runtime.getRuntime().maxMemory()
+        worker.execute {
+            val result = FilterProcessor.process(resolver, uri, filter, stamp, android.os.Build.MODEL ?: "Android", heap)
+            handler.post {
+                if (activity.isDestroyed) return@post
+                if (result != FilterProcessor.Result.DONE) {
+                    CrashLog.note(activity, "Filter foto tidak diterapkan: $result", null)
+                    listener.onFilterNotApplied(result == FilterProcessor.Result.SKIPPED_MEMORY)
+                }
+                listener.onPhotoSaved(uri)
+            }
+        }
     }
 
     private fun startLiveSession(encoder: LiveFrameEncoder): LivePhotoSession {
